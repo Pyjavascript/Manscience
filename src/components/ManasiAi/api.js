@@ -197,6 +197,151 @@ export const submitRoadmap = async (payload, userId) => {
   if (error) throw error;
 };
 
+// ---------- Guest roadmap sessions (see the roadmap_sessions migration) ----------
+
+const sessionPayload = ({ screeningAnswers, domainAnswers, classification, demographics }) => ({
+  p_screening: screeningAnswers,
+  p_domain: domainAnswers,
+  p_classification: classification,
+  p_demographics: demographics,
+});
+
+// Saves progress against the guest session id. Works before signing in.
+export const saveRoadmapProgress = async (sessionId, data) => {
+  const { error } = await supabase.rpc("save_roadmap_progress", {
+    p_session_id: sessionId,
+    ...sessionPayload(data),
+  });
+  if (error) throw error;
+};
+
+// Stores the final answers and marks the session completed. No sign-in
+// needed, but the session's email must have been verified first; throws
+// with code "28000" if it wasn't.
+export const completeGuestRoadmapSession = async (sessionId, data) => {
+  const { error } = await supabase.rpc("complete_guest_roadmap_session", {
+    p_session_id: sessionId,
+    ...sessionPayload(data),
+  });
+  if (error) throw error;
+};
+
+// Signed-in users only: attaches completed roadmaps whose verified email
+// matches the account's confirmed email, and returns the user's roadmaps
+// not yet copied into the account
+export const linkMyRoadmapSessions = async () => {
+  const { data, error } = await supabase.rpc("link_my_roadmap_sessions");
+  if (error) throw error;
+  return data || [];
+};
+
+export const markRoadmapSessionSynced = async (sessionId) => {
+  const { error } = await supabase.rpc("mark_roadmap_session_synced", {
+    p_session_id: sessionId,
+  });
+  if (error) throw error;
+};
+
+// The signed-in user's completed session, for the subscription page.
+// Row-level security only returns the user's own sessions.
+export const fetchRoadmapSession = async (sessionId) => {
+  const { data, error } = await supabase
+    .from("roadmap_sessions")
+    .select("id, status, email, classification, completed_at")
+    .eq("id", sessionId)
+    .maybeSingle();
+  if (error) throw error;
+  return data;
+};
+
+// Saves answers to the chat history one at a time, in order, starting at
+// `from`. Calls onSaved with the new count after each one so a retry can
+// carry on without saving anything twice. Stops at the first failure.
+export const saveChatTurnsInOrder = async ({
+  sessionId,
+  userId,
+  turns,
+  from = 0,
+  onSaved,
+}) => {
+  for (let i = from; i < turns.length; i++) {
+    const res = await saveChatTurn({ sessionId, userId, ...turns[i] });
+    if (!res.ok) throw new Error(`save_turn failed with status ${res.status}`);
+    onSaved?.(i + 1);
+  }
+};
+
+// ---------- Email verification (one-time code, not a login) ----------
+// The send-email-otp / verify-email-otp edge functions create, email
+// (through Resend), expire and rate-limit the code; the browser only ever
+// sees what the user types. Verifying marks the roadmap session's email as
+// verified. Nobody is signed in and no account is created.
+
+// Calls an OTP edge function. On failure throws an Error carrying the
+// function's `code`, the HTTP `status` and `retryAfter` (seconds) if given.
+const invokeOtpFunction = async (name, body) => {
+  const { data, error } = await supabase.functions.invoke(name, { body });
+  if (!error) return data;
+
+  let details = {};
+  try {
+    details = (await error.context?.json?.()) || {};
+  } catch {
+    // Not a JSON reply
+  }
+  const err = new Error(details.message || error.message);
+  err.code =
+    details.code || (error.name === "FunctionsFetchError" ? "network" : "");
+  err.status = error.context?.status;
+  err.retryAfter = details.retry_after ?? null;
+  throw err;
+};
+
+export const sendEmailOtp = ({ email, sessionId }) =>
+  invokeOtpFunction("send-email-otp", { email, sessionId });
+
+// Resolves once the code is accepted; throws on a wrong or expired code
+export const verifyEmailOtp = ({ email, sessionId, code }) =>
+  invokeOtpFunction("verify-email-otp", { email, sessionId, code });
+
+// Turns an OTP function error into a message for the user, plus how long
+// to wait before resending when the server says so
+export const describeOtpError = (error) => {
+  const code = error?.code || "";
+  const waitSeconds = error?.retryAfter || null;
+
+  if (code === "otp_invalid") {
+    return { message: "That code is incorrect. Check it and try again." };
+  }
+  if (code === "otp_expired") {
+    return { message: "That code has expired. Please send a new one." };
+  }
+  if (code === "too_many_attempts") {
+    return { message: "Too many incorrect attempts. Please send a new code." };
+  }
+  if (waitSeconds) {
+    return {
+      message: `Please wait ${waitSeconds} seconds before requesting another code.`,
+      waitSeconds,
+    };
+  }
+  if (code === "rate_limited" || error?.status === 429) {
+    return {
+      message: "Too many attempts. Please wait a few minutes and try again.",
+    };
+  }
+  if (code === "email_address_invalid") {
+    return { message: "That email address doesn't look right." };
+  }
+  if (code === "session_completed") {
+    return { message: "This roadmap is already saved." };
+  }
+  if (code === "network") {
+    return { message: "Couldn't reach the server. Check your connection and try again." };
+  }
+  return { message: "Something went wrong. Please try again." };
+};
+
 // Emails the roadmap results to the address the user typed after submitting.
 // TODO: no backend endpoint exists for this yet. Until one is added, this
 // rejects so the form shows its error instead of a false "sent" message.

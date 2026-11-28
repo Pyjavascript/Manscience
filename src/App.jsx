@@ -1,4 +1,7 @@
+import { useEffect } from "react";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { supabase } from "./supabase";
+import { linkGuestRoadmaps } from "./components/ManasiAi/linkGuestRoadmaps";
 
 import Auth from "./pages/Auth";
 import Subscription from "./pages/Subscription";
@@ -18,10 +21,27 @@ import TermsAndConditions from "./components/TermsAndConditions";
 import PractitionerDashboard from "./pages/PractitionerDashboard";
 import ResetPassword from "./pages/ResetPassword";
 import CircleTimeline from "./components/CircleTimeline";
-import Contact from "./pages/Contact";
 import ContactUs from "./pages/ContactUs";
+import Profile from "./pages/Profile";
 
 export default function App() {
+  // Whenever someone is signed in, attach any roadmaps they saved as a guest
+  // under the same (verified) email to their account
+  useEffect(() => {
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!session?.user || !["INITIAL_SESSION", "SIGNED_IN"].includes(event)) return;
+      // Deferred: awaiting Supabase calls inside this callback can deadlock
+      setTimeout(() => {
+        linkGuestRoadmaps(session.user).catch((err) =>
+          console.error("Failed to add roadmaps to account:", err),
+        );
+      }, 0);
+    });
+    return () => subscription.unsubscribe();
+  }, []);
+
   return (
     <BrowserRouter>
       <Routes>
@@ -47,8 +67,8 @@ export default function App() {
         <Route path="/practitioner-dashboard" element={<PractitionerDashboard/>}/>
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/timeline" element={<CircleTimeline />} />
-        <Route path="/contact" element={<Contact />} />
         <Route path="/contact-us" element={<ContactUs />} />
+        <Route path="/profile" element={<Profile />} />
 
       </Routes>
     </BrowserRouter>

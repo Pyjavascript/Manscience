@@ -87,6 +87,16 @@ export default function Auth() {
       return;
     }
 
+    // Supabase reports success but sends no email when the address already
+    // has an account (e.g. from Google sign-in); it returns no identities then
+    if (data.user && data.user.identities?.length === 0) {
+      setAuthMode("login");
+      setEmailError(
+        "This email already has an account.",
+      );
+      return;
+    }
+
     if (data.user && !data.session) {
       setIsSubmitted(true);
     } else {
@@ -105,8 +115,11 @@ export default function Auth() {
 
     if (error) {
       if (error.message.toLowerCase().includes("invalid login credentials")) {
-        setEmailError("Invalid email or password");
-        setPasswordError("Invalid email or password");
+        // Accounts made with Google have no password until one is set
+        const message =
+          "Invalid email or password. If you signed up with Google, use Continue with Google.";
+        setEmailError(message);
+        setPasswordError(message);
       } else {
         setPasswordError(error.message);
       }
@@ -173,8 +186,8 @@ export default function Auth() {
       {/* Outer White Card */}
       <section className="bg-white min-h-[600px] py-[20px] px-[15px] md:w-[890px] md:h-[600px] rounded-[30px] md:rounded-[40px] flex flex-col md:flex-row justify-between items-center p-[12px] md:p-[15px] gap-3 md:gap-0">
         {/* Mobile Top Branding / Desktop Left Side Branding */}
-        <div className="w-full md:flex-1 h-auto md:h-full flex flex-col justify-between p-2 md:p-8 cursor-pointer">
-          <div onClick={() => {
+        <div className="w-full md:flex-1 h-auto md:h-full flex flex-col justify-between p-2 md:p-8">
+          <div className="w-fit cursor-pointer" onClick={() => {
              window.location.href = `${window.location.origin}/`
           }}>
             <img src={Logo} alt="Manascience" className="h-6 md:h-auto" />
@@ -226,7 +239,7 @@ export default function Auth() {
                     type="button"
                     onClick={resendVerificationEmail}
                     disabled={resending}
-                    className="hover:underline cursor-pointer font-medium"
+                    className="hover:underline cursor-pointer disabled:cursor-not-allowed font-medium"
                   >
                     {resending ? "Sending..." : "Resend Email"}
                   </button>
@@ -235,7 +248,7 @@ export default function Auth() {
                 <button
                   onClick={resendVerificationEmail}
                   disabled={resending}
-                  className="w-full h-[50px] md:h-[70px] bg-[#B77145] text-white font-medium rounded-[20px] md:rounded-[34px] text-[15px] md:text-[16px] hover:scale-[1.02] transition-all"
+                  className="w-full h-[50px] md:h-[70px] bg-[#B77145] text-white font-medium rounded-[20px] md:rounded-[34px] text-[15px] md:text-[16px] cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 hover:scale-[1.02] transition-all"
                 >
                   {resending ? "Resending..." : "Resend Email"}
                 </button>
@@ -297,7 +310,7 @@ export default function Auth() {
                   type="button"
                   onClick={handleForgotPassword}
                   disabled={!email}
-                  className="w-full h-[50px] md:h-[70px] bg-[#B77145] text-white font-medium rounded-[20px] md:rounded-[34px] text-[16px]"
+                  className="w-full h-[50px] md:h-[70px] bg-[#B77145] text-white font-medium rounded-[20px] md:rounded-[34px] text-[16px] cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   Send Code
                 </button>
@@ -364,6 +377,12 @@ export default function Auth() {
                         setEmailError("");
                       }}
                     />
+                    {/* Skip when the password field already shows the same message */}
+                    {emailError && emailError !== passwordError && (
+                      <p className="text-[14px] font-normal text-[#ED0000] mt-[4px]">
+                        {emailError}
+                      </p>
+                    )}
                   </div>
 
                   {/* Password Field */}
@@ -430,7 +449,7 @@ export default function Auth() {
                       ? !email || !password
                       : !name || !email || !password
                   }
-                  className="w-full h-[50px] md:h-[70px] bg-[#B77145] text-white font-medium rounded-[20px] md:rounded-[34px] text-[16px] disabled:opacity-60 disabled:cursor-not-allowed hover:bg-[#A65827] hover:scale-[1.02] transition-all"
+                  className="w-full h-[50px] md:h-[70px] bg-[#B77145] text-white font-medium rounded-[20px] md:rounded-[34px] text-[16px] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed hover:bg-[#A65827] hover:scale-[1.02] transition-all"
                 >
                   {authMode === "login" ? "Login" : "Save & Continue"}
                 </button>
@@ -439,7 +458,7 @@ export default function Auth() {
                     <img src={or} alt="OR" className="my-1" />
                     <button
                       onClick={googleLogin}
-                      className="w-full h-[50px] md:h-[70px] font-medium text-[16px] md:text-[18px] bg-white text-[#232323] rounded-[20px] md:rounded-[34px] flex justify-center items-center gap-[10px] hover:scale-[1.02] transition-all"
+                      className="w-full h-[50px] md:h-[70px] font-medium text-[16px] md:text-[18px] bg-white text-[#232323] rounded-[20px] md:rounded-[34px] flex justify-center items-center gap-[10px] cursor-pointer hover:scale-[1.02] transition-all"
                     >
                       <p>Continue with Google</p>
                       <img

@@ -319,7 +319,7 @@ const ManasiAi = () => {
         <div className="flex-1 flex flex-col min-h-0 relative">
           <div className="md:absolute pl-[20px] md:pl-[44px] pb-[8px] z-10">
             <a
-              href="https://www.manascience.in/new-home"
+              href="https://www.manascience.in/"
               target="_top"
               aria-label="Go to Manascience home"
               className="inline-block"

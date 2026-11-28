@@ -1,106 +1,176 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useMemo } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import Logo from "../assets/Ai/Logo.svg";
 
 import { supabase } from "../supabase";
 import {
   QUESTIONNAIRE,
-  INITIAL_SCORING_STATE,
   ROADMAP_ERROR_MESSAGE,
 } from "../components/ManasiAi/constants";
 import {
-  generateSessionId,
   classifyScreening,
-  buildRoadmapPayload,
-  getAuthUrl,
-  resolveRoadmapReturnPath,
+  getClassification,
+  isScoringComplete,
 } from "../components/ManasiAi/helpers";
 import {
-  saveChatTurn,
-  submitRoadmap,
   fetchProfileDetails,
-  saveProfileDetails,
+  saveRoadmapProgress,
+  completeGuestRoadmapSession,
+  sendEmailOtp,
+  verifyEmailOtp,
+  describeOtpError,
 } from "../components/ManasiAi/api";
-import ProfileDetailsForm from "../components/ManasiAi/ProfileDetailsForm";
+import { linkGuestRoadmaps } from "../components/ManasiAi/linkGuestRoadmaps";
+import {
+  loadRoadmapSession,
+  persistRoadmapSession,
+  finishRoadmapSession,
+} from "../components/ManasiAi/roadmapSession";
+import { DEMOGRAPHIC_STEPS } from "../components/ManasiAi/demographics";
 import ScreeningQuestion from "../components/ManasiAi/ScreeningQuestion";
 import ScreeningComplete from "../components/ManasiAi/ScreeningComplete";
 import DomainScoring from "../components/ManasiAi/DomainScoring";
+import DemographicsQuestionnaire from "../components/ManasiAi/DemographicsQuestionnaire";
+import EmailOtpVerification from "../components/ManasiAi/EmailOtpVerification";
 import RoadmapCompleted from "../components/ManasiAi/RoadmapCompleted";
 import PageBackground from "../components/ManasiAi/PageBackground";
 
 // How long the picked answer stays highlighted before moving on
 const ANSWER_DELAY_MS = 250;
 const PHASE_TRANSITION = { duration: 0.3, ease: "easeOut" };
+// Progress is saved to Supabase once answers stop changing for this long
+const PROGRESS_SAVE_DELAY_MS = 800;
+const SUBSCRIPTION_PATH = "/subscription";
+const EMAIL_STEP = DEMOGRAPHIC_STEPS.indexOf("email");
 
+const EMPTY_SCORING = { currentDomainIdx: 0, currentQuestionIdx: 0, answers: {} };
+
+const datasetFor = (screeningAnswers) =>
+  screeningAnswers.length === QUESTIONNAIRE.length
+    ? classifyScreening(screeningAnswers)
+    : [];
+
+// A session restored from storage goes back to the furthest phase its
+// answers support, so a stale or edited save can't skip questions
+const reconcileSession = (s) => {
+  if (s.screeningAnswers.length < QUESTIONNAIRE.length) {
+    return {
+      ...s,
+      phase: "screening",
+      screeningStep: s.screeningAnswers.length,
+    };
+  }
+
+  const dataset = datasetFor(s.screeningAnswers);
+  const { currentDomainIdx, currentQuestionIdx } = s.scoring;
+  const scoringValid =
+    currentDomainIdx < dataset.length &&
+    currentQuestionIdx < dataset[currentDomainIdx].questions.length;
+  const scoringDone = isScoringComplete(s.scoring.answers, dataset);
+
+  if (["details", "otp", "thankyou"].includes(s.phase)) {
+    return scoringDone
+      ? s
+      : { ...s, phase: "scoring", scoring: scoringValid ? s.scoring : EMPTY_SCORING };
+  }
+  if (s.phase === "scoring") {
+    if (scoringDone) return { ...s, phase: "details" };
+    if (!scoringValid) return { ...s, scoring: EMPTY_SCORING };
+  }
+  if (s.phase === "screening") {
+    // All four answered but the page was left on the last question
+    return { ...s, phase: "intro" };
+  }
+  return s;
+};
+
+// Saved profile details fill only the fields the user hasn't answered yet.
+// Country and state go together, since the state depends on the country.
+const fillBlankDetails = (current, saved) => {
+  const next = { ...current };
+  for (const key of ["name", "gender", "age", "phone", "email"]) {
+    if (!next[key] && saved[key]) next[key] = saved[key];
+  }
+  if (!next.state && saved.state) {
+    next.country = saved.country || next.country;
+    next.state = saved.state;
+  }
+  return next;
+};
+
+// The roadmap, taken without signing in first:
+// screening -> intro -> scoring -> details (one question per screen, ending
+// with email) -> otp (verify the emailed code) -> thankyou -> /subscription.
+// Progress is kept under one guest session id in the browser (survives a
+// refresh) and saved to Supabase as the user goes. Verifying the code only
+// proves the email (no sign-in); submitting saves the roadmap against it.
+// It is added to an account later, when someone signs in with a confirmed
+// account on that email (see linkGuestRoadmaps).
 const ManasiRoadmap = () => {
-  const [sessionId] = useState(generateSessionId);
-  const [currentUserId, setCurrentUserId] = useState(null);
-  const [authLoading, setAuthLoading] = useState(true);
-
-  // details -> screening -> intro -> scoring -> completed
-  const [phase, setPhase] = useState("details");
-
-  // Basic details from the first form, saved to the users table and
-  // prefilled from it on the next roadmap
-  const [profileDetails, setProfileDetails] = useState(null);
-  const detailsRequested = useRef(false);
-
-  // Screening questions
-  const [screeningStep, setScreeningStep] = useState(0);
-  const [screeningAnswers, setScreeningAnswers] = useState([]);
-  const [selectedOption, setSelectedOption] = useState(null);
-
-  // Domain scoring
-  const [scoringState, setScoringState] = useState(INITIAL_SCORING_STATE);
-
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState("");
-  // Page the user started the roadmap from (?from=, else the referrer),
-  // worked out on load so a login detour doesn't change it
-  const [returnPath] = useState(() =>
-    resolveRoadmapReturnPath(
-      new URLSearchParams(window.location.search).get("from"),
-    ),
+  const [session, setSession] = useState(() =>
+    reconcileSession(loadRoadmapSession()),
   );
+  const { sessionId, phase: savedPhase, screeningAnswers, scoring, details } =
+    session;
+
+  // Transient UI state, not worth keeping across a refresh
+  const [selectedRating, setSelectedRating] = useState(null);
+  const [isSendingCode, setIsSendingCode] = useState(false);
+  const [detailsError, setDetailsError] = useState("");
+  const [otpMessage, setOtpMessage] = useState("");
+  const [isSubmitted, setIsSubmitted] = useState(false);
+  const [submitError, setSubmitError] = useState("");
 
   const advanceTimer = useRef(null);
+  const profileRequested = useRef(false);
+  const finished = useRef(false);
+  // Guards against a second save starting while one is in flight
+  const submitStarted = useRef(false);
+  // Latest session for async handlers that outlive the render they began in
+  const sessionRef = useRef(session);
+
+  const dataset = useMemo(() => datasetFor(screeningAnswers), [screeningAnswers]);
+
+  const isVerified =
+    !!session.verifiedEmail && session.verifiedEmail === details.email;
+
+  // The thank-you screen needs the current email to be the verified one;
+  // otherwise the code is asked for again
+  const phase = savedPhase === "thankyou" && !isVerified ? "otp" : savedPhase;
+
+  const updateSession = (patch) =>
+    setSession((prev) => ({
+      ...prev,
+      ...(typeof patch === "function" ? patch(prev) : patch),
+    }));
 
   // ---------- Effects ----------
 
-  // Signed-out users are sent to log in and brought back to this URL,
-  // so the roadmap is always saved against their account
+  useEffect(() => {
+    sessionRef.current = session;
+    if (!finished.current) persistRoadmapSession(session);
+  }, [session]);
+
+  // Not required to start: just tells us who is signed in, if anyone, so
+  // signed-in users get their saved details prefilled
   useEffect(() => {
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      const uid = session?.user?.id ?? null;
-      if (!uid) {
-        window.location.replace(`${window.location.origin}${getAuthUrl()}`);
-        return;
-      }
-      setCurrentUserId(uid);
+    } = supabase.auth.onAuthStateChange((_event, authSession) => {
+      const user = authSession?.user ?? null;
 
-      // Load saved details once, before showing anything. If they're all
-      // filled in, skip the form; otherwise use them to prefill it.
       // Not awaited: awaiting Supabase calls inside this callback can deadlock
-      if (!detailsRequested.current) {
-        detailsRequested.current = true;
-        fetchProfileDetails(session.user)
-          .then((saved) => {
-            if (!saved) return;
-            setProfileDetails((prev) => prev ?? saved);
-            const isComplete =
-              saved.name &&
-              saved.gender &&
-              saved.age &&
-              saved.country &&
-              saved.state &&
-              saved.phone;
-            if (isComplete) {
-              setPhase((prev) => (prev === "details" ? "screening" : prev));
-            }
-          })
-          .finally(() => setAuthLoading(false));
+      if (user && !profileRequested.current) {
+        profileRequested.current = true;
+        fetchProfileDetails(user).then((saved) => {
+          setSession((prev) => ({
+            ...prev,
+            details: fillBlankDetails(prev.details, {
+              ...(saved || {}),
+              email: user.email?.toLowerCase() || "",
+            }),
+          }));
+        });
       }
     });
 
@@ -110,172 +180,265 @@ const ManasiRoadmap = () => {
     };
   }, []);
 
-  // ---------- History ----------
-
-  const saveTurnToHistory = (question, answer) =>
-    saveChatTurn({ sessionId, userId: currentUserId, question, answer }).catch(
-      (err) => console.error("Failed to sync roadmap turn to database:", err),
-    );
+  // Save progress against the guest session as the user goes. The email
+  // is left out until it has been verified.
+  const { name, gender, age, country, state, phone } = details;
+  useEffect(() => {
+    if (screeningAnswers.length === 0) return;
+    const timer = setTimeout(() => {
+      saveRoadmapProgress(sessionId, {
+        screeningAnswers,
+        domainAnswers: scoring.answers,
+        classification: dataset.length ? getClassification(dataset) : null,
+        demographics: { name, gender, age, country, state, phone },
+      }).catch((err) => console.error("Failed to save roadmap progress:", err));
+    }, PROGRESS_SAVE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [sessionId, screeningAnswers, scoring.answers, dataset, name, gender, age, country, state, phone]);
 
   // ---------- Screening ----------
 
   // Picking an answer only selects it (and can be changed); Next commits it
-  const handleScreeningNext = () => {
-    if (selectedOption === null) return;
+  const handleScreeningNext = () =>
+    updateSession((prev) => {
+      if (prev.selectedOption === null) return prev;
+      const answers = [...prev.screeningAnswers, prev.selectedOption];
+      const nextStep = prev.screeningStep + 1;
+      if (nextStep < QUESTIONNAIRE.length) {
+        return { screeningAnswers: answers, screeningStep: nextStep, selectedOption: null };
+      }
+      // New screening answers can pick a different domain set
+      return {
+        screeningAnswers: answers,
+        selectedOption: null,
+        scoring: EMPTY_SCORING,
+        phase: "intro",
+      };
+    });
 
-    saveTurnToHistory(QUESTIONNAIRE[screeningStep].question, selectedOption);
-
-    const answers = [...screeningAnswers, selectedOption];
-    const nextStep = screeningStep + 1;
-
-    setScreeningAnswers(answers);
-    setSelectedOption(null);
-
-    if (nextStep < QUESTIONNAIRE.length) {
-      setScreeningStep(nextStep);
-    } else {
-      setScoringState({
-        ...INITIAL_SCORING_STATE,
-        isActive: true,
-        dataset: classifyScreening(answers),
-      });
-      setPhase("intro");
-    }
-  };
-
-  // First question goes back to the details form, any later one goes to
-  // the previous question with the answer given there still selected
-  const handleScreeningBack = () => {
-    if (screeningStep === 0) {
-      setSelectedOption(null);
-      setPhase("details");
-      return;
-    }
-
-    const prevStep = screeningStep - 1;
-    setSelectedOption(screeningAnswers[prevStep] ?? null);
-    setScreeningAnswers((prev) => prev.slice(0, prevStep));
-    setScreeningStep(prevStep);
-  };
+  // Back to the previous question with the answer given there still selected
+  const handleScreeningBack = () =>
+    updateSession((prev) => {
+      const prevStep = prev.screeningStep - 1;
+      if (prevStep < 0) return prev;
+      return {
+        selectedOption: prev.screeningAnswers[prevStep] ?? null,
+        screeningAnswers: prev.screeningAnswers.slice(0, prevStep),
+        screeningStep: prevStep,
+      };
+    });
 
   // From "Screening done" back to the last screening question
-  const handleIntroBack = () => {
-    const lastStep = QUESTIONNAIRE.length - 1;
-    setSelectedOption(screeningAnswers[lastStep] ?? null);
-    setScreeningAnswers((prev) => prev.slice(0, lastStep));
-    setScreeningStep(lastStep);
-    setScoringState(INITIAL_SCORING_STATE);
-    setPhase("screening");
-  };
+  const handleIntroBack = () =>
+    updateSession((prev) => {
+      const lastStep = QUESTIONNAIRE.length - 1;
+      return {
+        selectedOption: prev.screeningAnswers[lastStep] ?? null,
+        screeningAnswers: prev.screeningAnswers.slice(0, lastStep),
+        screeningStep: lastStep,
+        scoring: EMPTY_SCORING,
+        phase: "screening",
+      };
+    });
 
   // ---------- Domain scoring ----------
 
   const handleRatingSelect = (rating) => {
     // Ignore extra clicks while the previous answer is still transitioning
-    if (scoringState.selectedRating !== null) return;
+    if (selectedRating !== null) return;
+    setSelectedRating(rating);
 
-    setScoringState((prev) => ({ ...prev, selectedRating: rating }));
-
-    const { dataset, currentDomainIdx, currentQuestionIdx, answers } =
-      scoringState;
+    const { currentDomainIdx, currentQuestionIdx, answers } = scoring;
     const currentDomain = dataset[currentDomainIdx];
     const domainName = currentDomain.domain;
     const updatedAnswers = {
       ...answers,
-      [domainName]: [...(answers[domainName] || []), rating],
+      // Sliced to the current question so a restored session can't double up
+      [domainName]: [
+        ...(answers[domainName] || []).slice(0, currentQuestionIdx),
+        rating,
+      ],
     };
-
-    saveTurnToHistory(
-      `[${domainName}] ${currentDomain.questions[currentQuestionIdx]}`,
-      `Severity Rating: ${rating}/5`,
-    );
 
     const hasMoreQuestions =
       currentQuestionIdx + 1 < currentDomain.questions.length;
     const hasMoreDomains = currentDomainIdx + 1 < dataset.length;
 
     advanceTimer.current = setTimeout(() => {
+      setSelectedRating(null);
       if (hasMoreQuestions) {
-        setScoringState((prev) => ({
-          ...prev,
-          currentQuestionIdx: prev.currentQuestionIdx + 1,
-          answers: updatedAnswers,
-          selectedRating: null,
-        }));
+        updateSession({
+          scoring: {
+            currentDomainIdx,
+            currentQuestionIdx: currentQuestionIdx + 1,
+            answers: updatedAnswers,
+          },
+        });
       } else if (hasMoreDomains) {
-        setScoringState((prev) => ({
-          ...prev,
-          currentDomainIdx: prev.currentDomainIdx + 1,
-          currentQuestionIdx: 0,
-          answers: updatedAnswers,
-          selectedRating: null,
-        }));
+        updateSession({
+          scoring: {
+            currentDomainIdx: currentDomainIdx + 1,
+            currentQuestionIdx: 0,
+            answers: updatedAnswers,
+          },
+        });
       } else {
-        setScoringState((prev) => ({
-          ...prev,
-          isActive: false,
-          isCompleted: true,
-          answers: updatedAnswers,
-          pendingPayload: buildRoadmapPayload(
-            updatedAnswers,
-            dataset,
-            currentUserId || sessionId,
-          ),
+        updateSession((prev) => ({
+          scoring: { ...prev.scoring, answers: updatedAnswers },
+          phase: "details",
+          detailsStep: 0,
         }));
-        setPhase("completed");
       }
     }, ANSWER_DELAY_MS);
   };
 
-  // ---------- Submit ----------
+  // ---------- Demographics & email verification ----------
 
-  const submitFinalRoadmapPayload = async () => {
-    if (!scoringState.pendingPayload || isSubmitting) return;
-
-    setIsSubmitting(true);
-    setSubmitError("");
+  // Last demographic screen submitted: email the code, then ask for it
+  const handleDetailsComplete = async (finalDetails) => {
+    if (isSendingCode) return;
+    updateSession({ details: finalDetails });
+    setIsSendingCode(true);
+    setDetailsError("");
     try {
-      await submitRoadmap(
-        scoringState.pendingPayload,
-        currentUserId || sessionId,
-      );
-      // Replace, so Back doesn't land on the finished roadmap.
-      // Stays in "Submitting" until the page changes.
-      window.location.replace(`${window.location.origin}${returnPath}`);
+      await sendEmailOtp({
+        email: finalDetails.email,
+        sessionId: sessionRef.current.sessionId,
+      });
+      setOtpMessage("");
+      updateSession({
+        phase: "otp",
+        otpSentAt: Date.now(),
+        otpEmail: finalDetails.email,
+      });
     } catch (err) {
-      console.error("Pipeline trace error:", err);
-      setSubmitError(ROADMAP_ERROR_MESSAGE);
-      setIsSubmitting(false);
+      const { message, waitSeconds } = describeOtpError(err);
+      // A code already went to this address moments ago: use that one
+      if (waitSeconds && sessionRef.current.otpEmail === finalDetails.email) {
+        setOtpMessage(
+          "We already sent a code to this address. Enter it below, or resend when the timer ends.",
+        );
+        updateSession({ phase: "otp" });
+      } else {
+        setDetailsError(message);
+      }
+    } finally {
+      setIsSendingCode(false);
     }
   };
+
+  const handleResendCode = async () => {
+    const { sessionId: id, details: d } = sessionRef.current;
+    await sendEmailOtp({ email: d.email, sessionId: id });
+    updateSession({ otpSentAt: Date.now(), otpEmail: d.email });
+  };
+
+  // Throws on a wrong or expired code; the OTP screen shows the error
+  const handleVerifyCode = async (code) => {
+    const { sessionId: id, details: d } = sessionRef.current;
+    await verifyEmailOtp({ email: d.email, sessionId: id, code });
+    updateSession({ phase: "thankyou", verifiedEmail: d.email });
+  };
+
+  const handleChangeEmail = () => {
+    setOtpMessage("");
+    setDetailsError("");
+    updateSession({ phase: "details", detailsStep: EMAIL_STEP });
+  };
+
+  // ---------- Submit ----------
+
+  // Runs by itself once the thank-you card shows (right after the code is
+  // verified), so the card never offers a second submit. Saving twice is
+  // harmless anyway: the database ignores a repeat for a completed session.
+  const submitRoadmap = async () => {
+    if (submitStarted.current) return;
+    submitStarted.current = true;
+    setSubmitError("");
+
+    try {
+      const s = sessionRef.current;
+      // Checked again here, not just on screen: no verified email, no submit
+      if (!s.verifiedEmail || s.verifiedEmail !== s.details.email) {
+        updateSession({ phase: "otp" });
+        return;
+      }
+
+      const finalDataset = datasetFor(s.screeningAnswers);
+      // The verified email is stored on the session row by verify-email-otp
+      const profile = { ...s.details };
+      delete profile.email;
+
+      try {
+        await completeGuestRoadmapSession(s.sessionId, {
+          screeningAnswers: s.screeningAnswers,
+          domainAnswers: s.scoring.answers,
+          classification: getClassification(finalDataset),
+          demographics: profile,
+        });
+      } catch (err) {
+        // The database doesn't have this email as verified: ask for a code again
+        if (err?.code === "28000") {
+          updateSession({ phase: "otp", verifiedEmail: null });
+          return;
+        }
+        throw err;
+      }
+
+      // Already signed in with this same email: add it to the account now.
+      // Otherwise (or if this fails) it's added when they next sign in.
+      const {
+        data: { session: authSession },
+      } = await supabase.auth.getSession();
+      const user = authSession?.user;
+      if (user?.email?.toLowerCase() === s.details.email) {
+        await linkGuestRoadmaps(user).catch((err) =>
+          console.error("Failed to add roadmap to account:", err),
+        );
+      }
+
+      // Clears the saved progress, so coming back later starts a new
+      // roadmap instead of reopening this one
+      finished.current = true;
+      finishRoadmapSession(s.sessionId, s.details.email);
+      setIsSubmitted(true);
+    } catch (err) {
+      console.error("Roadmap submit failed:", err);
+      setSubmitError(ROADMAP_ERROR_MESSAGE);
+    } finally {
+      submitStarted.current = false;
+    }
+  };
+
+  // Saves to the server whenever the thank-you card shows unsaved: right
+  // after verifying, or when the page reopens before the save finished.
+  // An error waits for the user to press Try again rather than looping.
+  useEffect(() => {
+    if (phase === "thankyou" && !isSubmitted && !submitError) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      submitRoadmap();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, isSubmitted, submitError]);
+
+  // Replace, so Back doesn't land on the finished roadmap
+  const continueToSubscription = () =>
+    window.location.replace(
+      `${window.location.origin}${SUBSCRIPTION_PATH}?roadmap=${encodeURIComponent(sessionId)}`,
+    );
 
   // ---------- Render ----------
 
   const renderPhase = () => {
-    if (phase === "details") {
-      return (
-        <ProfileDetailsForm
-          initialDetails={profileDetails}
-          onSubmit={(details) => {
-            setProfileDetails(details);
-            setPhase("screening");
-            // Saved in the background so the roadmap doesn't wait on it
-            saveProfileDetails(currentUserId, details).catch((err) =>
-              console.error("Failed to save profile details:", err),
-            );
-          }}
-        />
-      );
-    }
-
     if (phase === "screening") {
       return (
         <ScreeningQuestion
-          step={screeningStep}
-          selectedOption={selectedOption}
-          onSelect={setSelectedOption}
+          step={session.screeningStep}
+          selectedOption={session.selectedOption}
+          onSelect={(opt) => updateSession({ selectedOption: opt })}
           onNext={handleScreeningNext}
-          onBack={handleScreeningBack}
+          // Nothing comes before the first question
+          onBack={session.screeningStep > 0 ? handleScreeningBack : undefined}
         />
       );
     }
@@ -283,7 +446,7 @@ const ManasiRoadmap = () => {
     if (phase === "intro") {
       return (
         <ScreeningComplete
-          onBegin={() => setPhase("scoring")}
+          onBegin={() => updateSession({ phase: "scoring" })}
           onBack={handleIntroBack}
         />
       );
@@ -292,17 +455,48 @@ const ManasiRoadmap = () => {
     if (phase === "scoring") {
       return (
         <DomainScoring
-          scoringState={scoringState}
+          scoringState={{ ...scoring, dataset, selectedRating }}
           onRatingSelect={handleRatingSelect}
+        />
+      );
+    }
+
+    if (phase === "details") {
+      return (
+        <DemographicsQuestionnaire
+          details={details}
+          step={session.detailsStep}
+          onDetailsChange={(next) => {
+            if (detailsError) setDetailsError("");
+            updateSession({ details: next });
+          }}
+          onStepChange={(step) => updateSession({ detailsStep: step })}
+          onComplete={handleDetailsComplete}
+          isSending={isSendingCode}
+          error={detailsError}
+        />
+      );
+    }
+
+    if (phase === "otp") {
+      return (
+        <EmailOtpVerification
+          email={details.email}
+          sentAt={session.otpEmail === details.email ? session.otpSentAt : null}
+          initialMessage={otpMessage}
+          onVerify={handleVerifyCode}
+          onResend={handleResendCode}
+          onChangeEmail={handleChangeEmail}
         />
       );
     }
 
     return (
       <RoadmapCompleted
-        isLoading={isSubmitting}
-        onSubmit={submitFinalRoadmapPayload}
+        isSaving={!isSubmitted && !submitError}
         error={submitError}
+        onRetry={submitRoadmap}
+        onContinue={continueToSubscription}
       />
     );
   };
@@ -313,7 +507,7 @@ const ManasiRoadmap = () => {
       <div className="flex-1 flex flex-col min-h-0 relative">
         <div className="md:absolute pl-5 md:pl-11 pb-2 z-10">
           <a
-            href="https://www.manascience.in/new-home"
+            href="https://www.manascience.in/"
             target="_top"
             aria-label="Go to Manascience home"
             className="inline-block"
@@ -324,14 +518,14 @@ const ManasiRoadmap = () => {
 
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
-            key={authLoading ? "auth" : phase}
+            key={phase}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={PHASE_TRANSITION}
             className="flex-1 min-h-0 flex flex-col"
           >
-            {!authLoading && renderPhase()}
+            {renderPhase()}
           </motion.div>
         </AnimatePresence>
       </div>

@@ -110,37 +110,8 @@ const EarlierRoadmap = ({ entry }) => (
   </li>
 );
 
-const PractitionerRow = ({ practitioner }) => (
-  <div className="flex items-center gap-4">
-    <div className="w-12 h-12 md:w-14 md:h-14 rounded-full overflow-hidden bg-[#B77145] shrink-0 flex items-center justify-center">
-      {practitioner.profile_image ? (
-        <img
-          src={practitioner.profile_image}
-          alt={practitioner.name}
-          className="w-full h-full object-cover"
-        />
-      ) : (
-        <span className="text-white text-[18px] md:text-[20px] font-medium">
-          {practitioner.name?.charAt(0)?.toUpperCase() || "P"}
-        </span>
-      )}
-    </div>
-    <div className="flex flex-col gap-0.5 min-w-0">
-      <p className={`${CARD_TITLE_CLASS} truncate`}>{practitioner.name}</p>
-      <p className={`${CARD_TEXT_SIZE} text-[#B77145]/70 truncate`}>
-        {practitioner.specialization || "General Care Specialist"}
-      </p>
-    </div>
-  </div>
-);
-
-// One place for the user's roadmap history and practitioner notes
-const ProfileHistoryModal = ({
-  onClose,
-  timeline,
-  roadmap,
-  practitioners,
-}) => {
+// The user's roadmap history
+const ProfileHistoryModal = ({ onClose, timeline }) => {
   // The newest attempt counts as in progress only if nothing was completed
   // after it; every other attempt goes under "Earlier"
   const latestComplete = timeline.find((e) => e.isComplete);
@@ -152,7 +123,6 @@ const ProfileHistoryModal = ({
   const startRoadmap = () => {
     window.location.href = `${window.location.origin}${getRoadmapUrl(AI_PAGE_PATH)}`;
   };
-  const summary = roadmap?.practitioner_summary?.trim();
 
   return (
     <div
@@ -201,32 +171,6 @@ const ProfileHistoryModal = ({
                 {latestComplete && <CompletedRoadmap entry={latestComplete} />}
               </div>
             )}
-          </section>
-
-          <section>
-            <SectionTitle>Practitioner feedback</SectionTitle>
-            <div className={`${CARD_CLASS} flex flex-col gap-5`}>
-              {practitioners.map((p) => (
-                <PractitionerRow key={p.id} practitioner={p} />
-              ))}
-              <div
-                className={
-                  practitioners.length > 0
-                    ? "pt-5 border-t border-[#B77145]/15"
-                    : ""
-                }
-              >
-                <p className={`${CARD_TEXT_SIZE} font-medium text-[#5F2305]`}>
-                  Notes from your practitioner
-                </p>
-                <p className={`${CARD_TEXT_CLASS} mt-1.5 whitespace-pre-line`}>
-                  {summary ||
-                    (practitioners.length > 0
-                      ? "Your practitioner hasn't added notes yet."
-                      : "Once a practitioner is assigned to you, their notes will appear here.")}
-                </p>
-              </div>
-            </div>
           </section>
 
           {earlier.length > 0 && (

@@ -82,6 +82,15 @@ export const INITIAL_SCORING_STATE = {
   selectedRating: null,
 };
 
+// Email verification code. OTP_LENGTH must match Supabase Auth's
+// "Email OTP Length" setting; the code is checked automatically once this
+// many digits are typed.
+export const OTP_LENGTH = 6;
+// Supabase allows one code per address every 60 seconds by default
+export const OTP_RESEND_SECONDS = 60;
+// Wrong codes allowed before the user has to request a new one
+export const OTP_MAX_ATTEMPTS = 5;
+
 export const SCREENING_COMPLETE_MESSAGE = "Screening done. Now let's map how your mind works.";
 export const ROADMAP_ERROR_MESSAGE =
   "We encountered an issue saving your profile data records. Please try again.";

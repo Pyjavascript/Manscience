@@ -72,6 +72,10 @@ const getSeverity = (percentage) => {
   return "Low";
 };
 
+// "ND" or "NT", for the domain set the screening picked
+export const getClassification = (dataset) =>
+  dataset === NEURODIVERGENT_SET ? "ND" : "NT";
+
 // Converts the per-domain ratings into the body sent to the roadmap APIs
 export const buildRoadmapPayload = (answers, dataset, userId) => {
   const score = Object.keys(answers).map((domainName) => {
@@ -90,10 +94,32 @@ export const buildRoadmapPayload = (answers, dataset, userId) => {
 
   return {
     user_id: userId,
-    Classification: dataset === NEURODIVERGENT_SET ? "ND" : "NT",
+    Classification: getClassification(dataset),
     score,
   };
 };
+
+// True once every question in every domain of `dataset` has a rating
+export const isScoringComplete = (answers, dataset) =>
+  dataset.length > 0 &&
+  dataset.every(
+    (d) => (answers[d.domain]?.length ?? 0) >= d.questions.length,
+  );
+
+// The roadmap's answers as chat-history turns, in the order they were
+// asked: screening first, then each domain's questions
+export const buildRoadmapTurns = (screeningAnswers, dataset, answers) => [
+  ...QUESTIONNAIRE.map((q, i) => ({
+    question: q.question,
+    answer: screeningAnswers[i],
+  })),
+  ...dataset.flatMap((d) =>
+    (answers[d.domain] || []).map((rating, qi) => ({
+      question: `[${d.domain}] ${d.questions[qi]}`,
+      answer: `Severity Rating: ${rating}/5`,
+    })),
+  ),
+];
 
 // ---------- Roadmap page routing ----------
 

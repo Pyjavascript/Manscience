@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { MapPin, Mail, BriefcaseBusiness } from "lucide-react";
-// Paste your Web3Forms access key here (get one free at https://web3forms.com)
-const WEB3FORMS_ACCESS_KEY = "94dd8fb0-9c0f-4495-b6d7-15e7d6385b42";
+
+const WEB3FORMS_ACCESS_KEY = "5eea526a-f29c-42e9-979f-2aecef8197ca"; // ManaScience key
 
 const EMPTY_FORM = { name: "", email: "", phone: "", message: "" };
 
@@ -39,7 +39,7 @@ const Field = ({ id, label, error, children }) => (
   <div className="flex flex-col">
     <label
       htmlFor={id}
-      className="mb-1.5 md:mb-2 px-0.5 text-[11px] md:text-[13px] lg:text-[14px] font-medium leading-[130%] text-[#8C4626]"
+      className="mb-1.5 md:mb-2 px-0.5 text-[14px] md:text-[14px] lg:text-[17px] font-medium leading-[130%] text-[#B77145]"
     >
       {label}
     </label>
@@ -104,23 +104,23 @@ const ContactUs = () => {
   };
 
   const inputClass = (field) =>
-    `w-full h-10 md:h-12 lg:h-[52px] px-3 md:px-4 rounded-full bg-white border text-[11px] md:text-[13px] lg:text-[14px] text-[#68270B] placeholder:text-[#B77145]/55 outline-none transition ${
-      errors[field] ? "border-red-300" : "border-transparent focus:border-[#B77145]/40"
+    `w-full h-12 md:h-12 lg:h-[52px] px-3 md:px-4 rounded-[20px] bg-white border text-[14px] md:text-[14px] lg:text-[17px] text-[#B77145] placeholder:text-[#C7A891] outline-none transition ${
+      errors[field] ? "border-red-300" : "border-transparent"
     }`;
 
   return (
     <section className="manrope w-full bg-white">
-      <div className="mx-auto w-full max-w-[1328px] px-4 md:px-8 lg:px-14 py-6 md:py-12 lg:py-14 grid grid-cols-[minmax(0,1fr)] md:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,580px)] gap-7 md:gap-10 lg:gap-16">
+      <div className="mx-auto w-full max-w-[1328px] px-4 md:px-6 lg:px-14 py-6 md:py-12 lg:py-14 grid grid-cols-[minmax(0,1fr)] md:grid-cols-[minmax(0,1fr)_minmax(0,400px)] lg:grid-cols-[minmax(0,1fr)_minmax(0,500px)] xl:grid-cols-[minmax(0,1fr)_minmax(0,580px)] gap-7 md:gap-8 lg:gap-12 xl:gap-16">
         {/* Left: heading + contact details */}
-        <div className="flex flex-col md:justify-between">
+        <div className="flex flex-col md:justify-between lg:justify-between">
           <div className="pt-4">
-            <span className="inline-flex items-center h-8 md:h-10 lg:h-11 px-4 md:px-5 lg:px-6 rounded-full bg-[#FAF4E8] text-[11px] md:text-[13px] lg:text-[15px] font-medium text-[#B77145]">
+            <span className="inline-flex items-center h-9 md:h-10 lg:h-11 px-4 md:px-5 lg:px-6 rounded-full bg-[#FAF4E8] text-[14px] md:text-[17px] lg:text-[17px] font-medium text-[#B77145]">
               Get in Touch
             </span>
-            <h1 className="mt-3 md:mt-4 text-[32px] md:text-[52px] lg:text-[64px] font-normal leading-[110%] tracking-[-0.02em] text-[#B77145]">
+            <h1 className="mt-3 md:mt-4 text-[30px] md:text-[40px] lg:text-[60px] font-medium leading-[110%] tracking-[-0.02em] text-[#B77145] whitespace-nowrap">
               Contact us
             </h1>
-            <p className="mt-2 md:mt-4 text-[12px] md:text-[14px] lg:text-[16px] leading-[140%] text-[#B77145]">
+            <p className="mt-2 md:mt-4 text-[14px] md:text-[14px] lg:text-[16px] font-medium leading-[140%] text-[#B77145]">
               Guidance for every next step.
               <br />
               Discover. Understand. Decide. Grow.
@@ -133,7 +133,7 @@ const ContactUs = () => {
                 <span className="shrink-0 flex items-center justify-center w-8 h-8 md:w-10 md:h-10 lg:w-11 lg:h-11 rounded-full bg-[#FAF4E8] text-[#B77145]">
                   <Icon className="w-4 h-4 md:w-[18px] md:h-[18px] lg:w-5 lg:h-5" strokeWidth={1.75} />
                 </span>
-                <div className="text-[12px] md:text-[14px] lg:text-[15px] leading-[135%] text-[#B77145]">
+                <div className="text-[14px] md:text-[14px] lg:text-[15px] leading-[135%] text-[#B77145] font-medium ">
                   <p>{title}</p>
                   {href ? (
                     <a href={href} className="hover:text-[#68270B] transition">
@@ -152,7 +152,7 @@ const ContactUs = () => {
         <form
           onSubmit={handleSubmit}
           noValidate
-          className="w-full flex flex-col gap-3.5 md:gap-5 p-4 md:p-5 rounded-[24px] md:rounded-[32px] bg-[#FAF4E8]"
+          className="w-full flex flex-col gap-3.5 md:gap-4 p-4 md:p-5 rounded-[20px] md:rounded-[40px] bg-[#FAF4E8]"
         >
           <input
             type="checkbox"
@@ -214,7 +214,7 @@ const ContactUs = () => {
               placeholder="Tell us how we can help you."
               value={form.message}
               onChange={handleChange}
-              className="w-full h-24 md:h-28 lg:h-[116px] px-3 md:px-4 py-2.5 md:py-3 rounded-[16px] md:rounded-[20px] bg-white border border-transparent focus:border-[#B77145]/40 text-[11px] md:text-[13px] lg:text-[14px] leading-[150%] text-[#68270B] placeholder:text-[#B77145]/55 outline-none resize-none transition"
+              className="w-full h-24 md:h-28 lg:h-[116px] px-3 md:px-4 py-2.5 md:py-3 rounded-[20px] md:rounded-[20px] bg-white border border-transparent text-[14px] md:text-[14px] lg:text-[17px] leading-[150%] text-[#B77145] placeholder:text-[#C7A891] outline-none resize-none transition"
             />
           </Field>
 
@@ -222,7 +222,7 @@ const ContactUs = () => {
             <button
               type="submit"
               disabled={status === "sending"}
-              className="w-full h-10 md:h-12 lg:h-[54px] rounded-full bg-[#B77145] text-white text-[12px] md:text-[14px] lg:text-[15px] font-medium hover:bg-[#68270B] transition disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+              className="w-full h-13 md:h-13 lg:h-[60px] rounded-[20px] bg-[#B77145] text-white text-[14px] md:text-[14px] lg:text-[17px] font-medium hover:bg-[#68270B] transition disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
             >
               {status === "sending" ? "Sending..." : "Submit"}
             </button>

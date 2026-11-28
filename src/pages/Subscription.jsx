@@ -1,34 +1,68 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../supabase";
 import PlanPicker from "../components/PlanPicker";
+import { fetchRoadmapSession } from "../components/ManasiAi/api";
+import { linkGuestRoadmaps } from "../components/ManasiAi/linkGuestRoadmaps";
+import {
+  getCompletedRoadmapSessionId,
+  getCompletedRoadmapEmail,
+} from "../components/ManasiAi/roadmapSession";
+
+// Session id of the roadmap just submitted: ?roadmap= from the redirect,
+// else the one this browser last completed
+const getRoadmapSessionId = () =>
+  new URLSearchParams(window.location.search).get("roadmap") ||
+  getCompletedRoadmapSessionId();
 
 export default function Subscription() {
   const [subscription, setSubscription] = useState(null);
+  // The user's completed roadmap session, when they arrive from the roadmap
+  const [roadmapSession, setRoadmapSession] = useState(null);
+  // Not signed in, just finished a roadmap: the email it was saved to
+  const [guestRoadmapEmail, setGuestRoadmapEmail] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    loadSubscription();
-  }, []);
+    async function loadSubscription() {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
 
-  async function loadSubscription() {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+      if (!user) {
+        setGuestRoadmapEmail(getRoadmapSessionId() ? getCompletedRoadmapEmail() : null);
+        setLoading(false);
+        return;
+      }
 
-    if (!user) {
+      // Attach guest roadmaps saved under this account's email first, so the
+      // one just submitted is readable below
+      await linkGuestRoadmaps(user).catch((err) =>
+        console.error("Failed to add roadmaps to account:", err),
+      );
+
+      const roadmapSessionId = getRoadmapSessionId();
+      const [{ data }, roadmap] = await Promise.all([
+        supabase
+          .from("subscriptions")
+          .select("*")
+          .eq("user_id", user.id)
+          .maybeSingle(),
+        // Only the user's own sessions are readable, so a wrong id finds nothing
+        roadmapSessionId
+          ? fetchRoadmapSession(roadmapSessionId).catch((err) => {
+              console.error("Roadmap session lookup failure:", err);
+              return null;
+            })
+          : null,
+      ]);
+
+      setSubscription(data);
+      setRoadmapSession(roadmap?.status === "completed" ? roadmap : null);
       setLoading(false);
-      return;
     }
 
-    const { data } = await supabase
-      .from("subscriptions")
-      .select("*")
-      .eq("user_id", user.id)
-      .maybeSingle();
-
-    setSubscription(data);
-    setLoading(false);
-  }
+    loadSubscription();
+  }, []);
 
   if (loading) {
     return (
@@ -46,6 +80,10 @@ export default function Subscription() {
           Find Your Perfect Plan
         </h1>
       </div>
+
+    
+
+     
 
       <PlanPicker activePlanId={subscription?.plan} />
     </main>

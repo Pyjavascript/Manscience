@@ -166,7 +166,7 @@ export default function ResetPassword() {
             <button
               type="submit"
               disabled={!password || !confirmPassword || loading}
-              className="w-full h-[50px] md:h-[70px] bg-[#B77145] text-white font-medium rounded-[20px] md:rounded-[34px] text-[16px] disabled:opacity-60 disabled:cursor-not-allowed hover:bg-[#A65827] hover:scale-[1.02] transition-all"
+              className="w-full h-[50px] md:h-[70px] bg-[#B77145] text-white font-medium rounded-[20px] md:rounded-[34px] text-[16px] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed hover:bg-[#A65827] hover:scale-[1.02] transition-all"
             >
               {loading ? "Resetting..." : "Reset password"}
             </button>

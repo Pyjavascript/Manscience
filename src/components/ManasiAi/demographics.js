@@ -2,7 +2,10 @@ import { Country, State } from "country-state-city";
 
 // Shared by the roadmap details form and the profile edit pop-up
 
-export const GENDER_OPTIONS = ["Male", "Female", "Non-binary", "Prefer not to say"];
+// Order of the demographic screens. Country and state share "location".
+export const DEMOGRAPHIC_STEPS = ["name", "gender", "age", "location", "phone", "email"];
+
+export const GENDER_OPTIONS = ["Male", "Female" , "Prefer not to say"];
 
 // Countries come from country-state-city; names are what we store
 const ALL_COUNTRIES = Country.getAllCountries();
@@ -14,6 +17,12 @@ export const getStateNames = (countryName) => {
   return country
     ? State.getStatesOfCountry(country.isoCode).map((s) => s.name)
     : [];
+};
+
+// Basic shape check (name@domain.tld); the one-time code proves the rest
+export const isValidEmail = (email) => {
+  const value = email.trim();
+  return value.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value);
 };
 
 // 7–15 digits; allows +, spaces, dashes and brackets

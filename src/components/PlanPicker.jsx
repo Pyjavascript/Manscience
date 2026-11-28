@@ -29,7 +29,7 @@ const PLANS = [
     title: "Quarterly Care",
     subtitle:
       "Consistent guidance and structured support designed for families.",
-    price: "₹3,999",
+    price: "₹2,999",
     period: "/quarter",
     buttonText: "Get Involved",
     image:
@@ -47,7 +47,7 @@ const PLANS = [
     tabLabel: "Yearly",
     title: "Yearly Care",
     subtitle: "A year of guidance, resources and roadmap updates",
-    price: "₹11,999",
+    price: "₹9,999",
     period: "/year",
     buttonText: "Get Involved",
     image:

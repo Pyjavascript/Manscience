@@ -112,10 +112,13 @@ const ScreeningQuestion = ({
         </AnimatePresence>
 
         <footer className="w-full max-w-[420px] flex items-center justify-between">
+          {/* Hidden, not removed, when there's nowhere to go back to, so
+              Next stays on the right */}
           <button
             type="button"
             onClick={onBack}
-            className="h-[60px] flex items-center gap-[8px] text-white text-[15px] md:text-[16px] font-semibold md:font-medium leading-[1.4] md:leading-[1.2] cursor-pointer transition-opacity duration-200 hover:opacity-80"
+            disabled={!onBack}
+            className={`${onBack ? "" : "invisible"} h-[60px] flex items-center gap-[8px] text-white text-[15px] md:text-[16px] font-semibold md:font-medium leading-[1.4] md:leading-[1.2] cursor-pointer transition-opacity duration-200 hover:opacity-80`}
           >
             <ArrowLeft />
             Back

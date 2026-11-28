@@ -12,13 +12,20 @@ import logo from "../assets/Ai/ai.svg";
 import inparrowbrown from "../assets/Ai/inparrowbrown.svg";
 import {
   ROADMAP_RESULTS_TABLE,
-  normalizeRoadmapResult,
   buildRoadmapTimeline,
   getRoadmapUrl,
 } from "../components/ManasiAi/helpers";
 import { fetchChatHistory } from "../components/ManasiAi/api";
 import ProfileHistoryModal from "../components/ProfileHistoryModal";
 import ProfileInfoModal from "../components/ProfileInfoModal";
+import SelectDropdown from "../components/ManasiAi/SelectDropdown";
+import { DEFAULT_COUNTRY } from "../components/ManasiAi/constants";
+import {
+  COUNTRY_NAMES,
+  GENDER_OPTIONS,
+  getStateNames,
+  isValidPhone,
+} from "../components/ManasiAi/demographics";
 
 export default function Profile() {
   const [user, setUser] = useState(null);
@@ -29,6 +36,10 @@ export default function Profile() {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editName, setEditName] = useState("");
   const [editPhone, setEditPhone] = useState("");
+  const [editGender, setEditGender] = useState("");
+  const [editAge, setEditAge] = useState("");
+  const [editCountry, setEditCountry] = useState(DEFAULT_COUNTRY);
+  const [editState, setEditState] = useState("");
   const [editAvatar, setEditAvatar] = useState(null);
   const [avatarPreview, setAvatarPreview] = useState(null);
   const [isUpdatingProfile, setIsUpdatingProfile] = useState(false);
@@ -63,10 +74,8 @@ export default function Profile() {
 
   const [showPasswords, setShowPasswords] = useState(false);
 
-  // --- ROADMAP & PRACTITIONER STATES ---
-  const [roadmap, setRoadmap] = useState(null);
+  // --- ROADMAP STATES ---
   const [roadmapTimeline, setRoadmapTimeline] = useState([]);
-  const [assignedPractitioners, setAssignedPractitioners] = useState([]);
   const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
   const [isInfoModalOpen, setIsInfoModalOpen] = useState(false);
 
@@ -98,8 +107,7 @@ export default function Profile() {
     setDbUser(userData);
   }
 
-  // Stored roadmap, every roadmap attempt from the AI chat history and
-  // practitioners assigned from the admin panel
+  // Stored roadmap plus every roadmap attempt from the AI chat history
   async function loadJourney(userId) {
     try {
       const [{ data: roadmapRow }, chatRecords] = await Promise.all([
@@ -110,34 +118,7 @@ export default function Profile() {
           .maybeSingle(),
         fetchChatHistory(userId),
       ]);
-      setRoadmap(normalizeRoadmapResult(roadmapRow));
       setRoadmapTimeline(buildRoadmapTimeline(chatRecords || [], roadmapRow));
-
-      const { data: assignments } = await supabase
-        .from("practitioner_roadmap_assignments")
-        .select("practitioner_id")
-        .eq("user_id", userId)
-        .order("assigned_at", { ascending: false });
-
-      const practitionerIds = [
-        ...new Set((assignments || []).map((a) => a.practitioner_id)),
-      ];
-      if (practitionerIds.length === 0) {
-        setAssignedPractitioners([]);
-        return;
-      }
-
-      const { data: practitioners } = await supabase
-        .from("practitioners")
-        .select("id, name, specialization, profile_image")
-        .in("id", practitionerIds);
-
-      // Keep the most recently assigned practitioner first
-      setAssignedPractitioners(
-        practitionerIds
-          .map((id) => (practitioners || []).find((p) => p.id === id))
-          .filter(Boolean),
-      );
     } catch (err) {
       console.error("Error loading roadmap journey:", err.message);
     }
@@ -153,6 +134,15 @@ export default function Profile() {
           "",
       );
       setEditPhone(dbUser?.phone || "");
+      // Stored gender may differ in case from the dropdown options
+      setEditGender(
+        GENDER_OPTIONS.find(
+          (opt) => opt.toLowerCase() === dbUser?.gender?.toLowerCase(),
+        ) || "",
+      );
+      setEditAge(dbUser?.age != null ? String(dbUser.age) : "");
+      setEditCountry(dbUser?.country || DEFAULT_COUNTRY);
+      setEditState(dbUser?.state || "");
       setAvatarPreview(dbUser?.avatar_url || UserImg);
       setEditAvatar(null);
     }
@@ -310,6 +300,21 @@ export default function Profile() {
   // --- EDIT PROFILE HANDLER ---
   async function handleProfileUpdate(e) {
     e.preventDefault();
+
+    const trimmedPhone = editPhone.trim();
+    if (trimmedPhone && !isValidPhone(trimmedPhone)) {
+      alert("Enter a valid phone number.");
+      return;
+    }
+    const ageNumber = editAge === "" ? null : Number(editAge);
+    if (
+      ageNumber !== null &&
+      (!Number.isInteger(ageNumber) || ageNumber < 1 || ageNumber > 120)
+    ) {
+      alert("Enter an age between 1 and 120.");
+      return;
+    }
+
     setIsUpdatingProfile(true);
 
     try {
@@ -340,7 +345,11 @@ export default function Profile() {
         .from("users")
         .update({
           name: editName,
-          phone: editPhone,
+          phone: trimmedPhone,
+          gender: editGender || null,
+          age: ageNumber,
+          country: editCountry || null,
+          state: editState.trim() || null,
           avatar_url: newAvatarUrl,
         })
         .eq("id", user.id);
@@ -545,21 +554,23 @@ export default function Profile() {
               <img src={logo} alt="logo" />
             </div>
 
-            <div className="flex justify-between items-end w-full">
-              <h3 className="text-white text-[16px] md:text-[18px] lg:text-[30px] font-medium leading-[120%] tracking-tight">
+            {/* Tablet & small laptop: heading on its own row, button below
+                on the right (like the Roadmap card). xl+: side by side. */}
+            <div className="flex justify-between items-end w-full md:flex-col md:items-start md:gap-[12px] xl:flex-row xl:items-end xl:gap-[20px]">
+              <h3 className="text-white text-[16px] md:text-[22px] lg:text-[26px] xl:text-[30px] font-medium leading-[120%] tracking-tight">
                 Meet Manasi!
                 <br />
                 Your AI Brain Guide
               </h3>
 
               <button
-                className="flex items-center justify-end  bg-white/30 hover:bg-white/30 backdrop-blur-md rounded-full transition cursor-pointer min-w-[105px] lg:min-w-[180px] h-[45px] md:h-[60px] lg:h-[70px] px-[12px] gap-[15px] md:gap-[18px]"
+                className="flex items-center justify-end shrink-0 md:self-end xl:self-auto bg-white/30 hover:bg-white/30 backdrop-blur-md rounded-full transition cursor-pointer min-w-[105px] md:min-w-[150px] xl:min-w-[180px] h-[45px] md:h-[56px] xl:h-[70px] px-[12px] md:pl-[20px] md:pr-[8px] xl:px-[12px] gap-[15px] md:gap-[14px] xl:gap-[18px]"
                 onClick={() => {
                   window.location.href = `${window.location.origin}/ai`;
                 }}
               >
                 <span
-                  className="text-white text-[10px] md:text-[12px] lg:text-[15px] font-semibold lg:pl-[15px]"
+                  className="text-white text-[10px] md:text-[13px] xl:text-[15px] font-semibold whitespace-nowrap xl:pl-[15px]"
                   onClick={() => {
                     window.location.href = `${window.location.origin}/ai`;
                   }}
@@ -567,7 +578,7 @@ export default function Profile() {
                   Ask a question
                 </span>
                 <div
-                  className="bg-white text-[#B5673C] w-[30px] h-[30px] lg:w-[50px] lg:h-[50px] rounded-full flex items-center justify-center"
+                  className="bg-white text-[#B5673C] w-[30px] h-[30px] md:w-[40px] md:h-[40px] xl:w-[50px] xl:h-[50px] rounded-full flex items-center justify-center"
                   onClick={() => {
                     window.location.href = `${window.location.origin}/subscription`;
                   }}
@@ -575,7 +586,7 @@ export default function Profile() {
                   <img
                     src={inparrowbrown}
                     alt="arrow"
-                    className="h-[8px] lg:w-[10px] w-[8px] lg:h-[10px]"
+                    className="h-[8px] w-[8px] md:w-[10px] md:h-[10px]"
                   />
                 </div>
               </button>
@@ -649,7 +660,7 @@ export default function Profile() {
         {/* Action Options List */}
         <div className="flex flex-col gap-[10px] md:gap-[20px]">
 
-            {/* My Journey: opens the roadmap & practitioner history pop-up */}
+            {/* My Journey: opens the roadmap history pop-up */}
         <div className="w-full bg-[#FAF4E8] rounded-[20px] md:rounded-[40px] flex items-center justify-between px-5 md:px-10 h-20 md:h-35">
           <span className="text-[16px] md:text-[24px] font-medium text-[#B77145] leading-[120%] tracking-[-3%]">
             My Journey
@@ -750,8 +761,6 @@ export default function Profile() {
         <ProfileHistoryModal
           onClose={() => setIsHistoryModalOpen(false)}
           timeline={roadmapTimeline}
-          roadmap={roadmap}
-          practitioners={assignedPractitioners}
         />
       )}
 
@@ -810,8 +819,12 @@ export default function Profile() {
             {/* Right side: Form Inputs */}
             <form
               onSubmit={handleProfileUpdate}
-              className="flex-1 flex flex-col gap-6"
+              className="flex-1 min-w-0 flex flex-col gap-6"
             >
+              {/* Fields scroll inside the height the original three fields
+                  took (name, email, phone), so the popup size and the
+                  Save / Discard position stay the same */}
+              <div className="flex flex-col gap-6 max-h-[279px] md:max-h-[303px] overflow-y-auto scrollbar-none">
               {/* Name */}
               <div>
                 <label className="block text-[14px] font-medium text-[#68270B] mb-2">
@@ -846,10 +859,95 @@ export default function Profile() {
                 </label>
                 <input
                   type="tel"
+                  inputMode="tel"
                   value={editPhone}
                   onChange={(e) => setEditPhone(e.target.value)}
                   className="w-full h-12 md:h-14 bg-white rounded-[30px] px-6 text-[#B77145] text-[14px] md:text-[16px] focus:outline-none placeholder-[#B77145]/50 border-none shadow-none"
                 />
+              </div>
+
+              {/* Gender */}
+              <div>
+                <label className="block text-[14px] font-medium text-[#68270B] mb-2">
+                  Gender
+                </label>
+                <SelectDropdown
+                  value={editGender}
+                  onChange={setEditGender}
+                  options={GENDER_OPTIONS}
+                  placeholder="Select"
+                  triggerClassName="w-full h-12 md:h-14 bg-white rounded-[30px] px-6 text-[#B77145] text-[14px] md:text-[16px] focus:outline-none placeholder:text-[#B77145]/50 border-none shadow-none"
+                  matchTriggerWidth
+                  shortList
+                />
+              </div>
+
+              {/* Age */}
+              <div>
+                <label className="block text-[14px] font-medium text-[#68270B] mb-2">
+                  Age
+                </label>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={120}
+                  value={editAge}
+                  onChange={(e) => setEditAge(e.target.value)}
+                  placeholder="Age"
+                  className="w-full h-12 md:h-14 bg-white rounded-[30px] px-6 text-[#B77145] text-[14px] md:text-[16px] focus:outline-none placeholder-[#B77145]/50 border-none shadow-none no-spinner"
+                />
+              </div>
+
+              {/* Country */}
+              <div>
+                <label className="block text-[14px] font-medium text-[#68270B] mb-2">
+                  Country
+                </label>
+                <SelectDropdown
+                  value={editCountry}
+                  onChange={(next) => {
+                    if (next === editCountry) return;
+                    // A new country invalidates the chosen state
+                    setEditCountry(next);
+                    setEditState("");
+                  }}
+                  options={COUNTRY_NAMES}
+                  placeholder="Country"
+                  triggerClassName="w-full h-12 md:h-14 bg-white rounded-[30px] px-6 text-[#B77145] text-[14px] md:text-[16px] focus:outline-none placeholder:text-[#B77145]/50 border-none shadow-none"
+                  matchTriggerWidth
+                  shortList
+                  searchable
+                />
+              </div>
+
+              {/* State: dropdown when the country has a list, else free text */}
+              <div>
+                <label className="block text-[14px] font-medium text-[#68270B] mb-2">
+                  State
+                </label>
+                {getStateNames(editCountry).length > 0 ? (
+                  <SelectDropdown
+                    value={editState}
+                    onChange={setEditState}
+                    options={getStateNames(editCountry)}
+                    placeholder="State"
+                    triggerClassName="w-full h-12 md:h-14 bg-white rounded-[30px] px-6 text-[#B77145] text-[14px] md:text-[16px] focus:outline-none placeholder:text-[#B77145]/50 border-none shadow-none"
+                    matchTriggerWidth
+                    shortList
+                    searchable
+                  />
+                ) : (
+                  <input
+                    type="text"
+                    value={editState}
+                    onChange={(e) => setEditState(e.target.value)}
+                    placeholder="State / Province"
+                    autoComplete="address-level1"
+                    className="w-full h-12 md:h-14 bg-white rounded-[30px] px-6 text-[#B77145] text-[14px] md:text-[16px] focus:outline-none placeholder-[#B77145]/50 border-none shadow-none"
+                  />
+                )}
+              </div>
               </div>
 
               {/* Action Buttons */}
