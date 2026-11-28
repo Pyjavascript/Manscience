@@ -30,11 +30,13 @@ const maskEmail = (email) => {
 
 // Asks for the code emailed to `email`. The code is checked by Supabase via
 // onVerify; this screen only collects it. Handles wrong and expired codes,
-// a resend countdown and a cap on wrong attempts per code.
+// a resend countdown and a cap on wrong attempts per code. The code is
+// emailed in the background while this shows; `sendMessage` reports a
+// problem with that send (the parent clears it on resend or verify).
 const EmailOtpVerification = ({
   email,
   sentAt,
-  initialMessage = "",
+  sendMessage = "",
   onVerify,
   onResend,
   onChangeEmail,
@@ -42,7 +44,8 @@ const EmailOtpVerification = ({
   const [code, setCode] = useState("");
   const [isVerifying, setIsVerifying] = useState(false);
   const [isResending, setIsResending] = useState(false);
-  const [error, setError] = useState(initialMessage);
+  const [localError, setError] = useState("");
+  const error = localError || sendMessage;
   const [notice, setNotice] = useState("");
   const [attempts, setAttempts] = useState(0);
   // Server-imposed wait, when Supabase says to hold off longer than usual

@@ -297,12 +297,19 @@ const invokeOtpFunction = async (name, body) => {
   throw err;
 };
 
+// Wakes an OTP edge function ahead of use, so the real request doesn't
+// wait for a cold start. Sends nothing and its result doesn't matter.
+export const warmOtpFunction = (name) =>
+  supabase.functions.invoke(name, { body: { warmup: true } }).catch(() => {});
+
 export const sendEmailOtp = ({ email, sessionId }) =>
   invokeOtpFunction("send-email-otp", { email, sessionId });
 
-// Resolves once the code is accepted; throws on a wrong or expired code
-export const verifyEmailOtp = ({ email, sessionId, code }) =>
-  invokeOtpFunction("verify-email-otp", { email, sessionId, code });
+// Checks the code and, with `roadmap` ({ screeningAnswers, domainAnswers,
+// classification, demographics }), saves the finished roadmap in the same
+// request. Resolves to { verified, saved }; throws on a wrong or expired code.
+export const verifyEmailOtp = ({ email, sessionId, code, roadmap }) =>
+  invokeOtpFunction("verify-email-otp", { email, sessionId, code, roadmap });
 
 // Turns an OTP function error into a message for the user, plus how long
 // to wait before resending when the server says so

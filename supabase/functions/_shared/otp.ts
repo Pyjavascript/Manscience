@@ -21,6 +21,22 @@ export const json = (status: number, body: Record<string, unknown>) =>
     headers: { ...corsHeaders, "Content-Type": "application/json" },
   });
 
+// The browser pings a function with { warmup: true } just before it's
+// needed, so the real request doesn't wait for a cold start
+export const isWarmup = (body: Record<string, unknown>) => body?.warmup === true;
+export const warmedUp = () => json(200, { warm: true });
+
+// Lets work finish after the response has gone out (Supabase Edge Runtime),
+// so the user isn't kept waiting for it. Failures are only logged.
+export const runAfterResponse = (label: string, task: () => Promise<unknown>) => {
+  const work = task().catch((err) => console.error(`${label} failed:`, err));
+  const runtime = (globalThis as {
+    EdgeRuntime?: { waitUntil: (p: Promise<unknown>) => void };
+  }).EdgeRuntime;
+  if (runtime) runtime.waitUntil(work);
+  return work;
+};
+
 // Service-role client: bypasses row-level security, server side only
 export const admin = createClient(
   Deno.env.get("SUPABASE_URL")!,

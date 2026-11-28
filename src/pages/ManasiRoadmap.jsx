@@ -1,12 +1,10 @@
 import { useState, useRef, useEffect, useMemo } from "react";
+import { useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import Logo from "../assets/Ai/Logo.svg";
 
 import { supabase } from "../supabase";
-import {
-  QUESTIONNAIRE,
-  ROADMAP_ERROR_MESSAGE,
-} from "../components/ManasiAi/constants";
+import { QUESTIONNAIRE } from "../components/ManasiAi/constants";
 import {
   classifyScreening,
   getClassification,
@@ -18,9 +16,9 @@ import {
   completeGuestRoadmapSession,
   sendEmailOtp,
   verifyEmailOtp,
+  warmOtpFunction,
   describeOtpError,
 } from "../components/ManasiAi/api";
-import { linkGuestRoadmaps } from "../components/ManasiAi/linkGuestRoadmaps";
 import {
   loadRoadmapSession,
   persistRoadmapSession,
@@ -98,15 +96,31 @@ const fillBlankDetails = (current, saved) => {
   return next;
 };
 
+// The finished roadmap, as sent with the code to be saved on verification.
+// The verified email is stored on the session row by verify-email-otp.
+const finishedRoadmap = (s) => {
+  const demographics = { ...s.details };
+  delete demographics.email;
+  return {
+    screeningAnswers: s.screeningAnswers,
+    domainAnswers: s.scoring.answers,
+    classification: getClassification(datasetFor(s.screeningAnswers)),
+    demographics,
+  };
+};
+
 // The roadmap, taken without signing in first:
 // screening -> intro -> scoring -> details (one question per screen, ending
 // with email) -> otp (verify the emailed code) -> thankyou -> /subscription.
 // Progress is kept under one guest session id in the browser (survives a
-// refresh) and saved to Supabase as the user goes. Verifying the code only
-// proves the email (no sign-in); submitting saves the roadmap against it.
+// refresh) and saved to Supabase as the user goes. Verifying the code
+// proves the email (no sign-in) and saves the finished roadmap in the same
+// request, so the thank-you card has nothing left to do and Submit just
+// moves on to /subscription.
 // It is added to an account later, when someone signs in with a confirmed
 // account on that email (see linkGuestRoadmaps).
 const ManasiRoadmap = () => {
+  const navigate = useNavigate();
   const [session, setSession] = useState(() =>
     reconcileSession(loadRoadmapSession()),
   );
@@ -115,17 +129,14 @@ const ManasiRoadmap = () => {
 
   // Transient UI state, not worth keeping across a refresh
   const [selectedRating, setSelectedRating] = useState(null);
-  const [isSendingCode, setIsSendingCode] = useState(false);
   const [detailsError, setDetailsError] = useState("");
   const [otpMessage, setOtpMessage] = useState("");
-  const [isSubmitted, setIsSubmitted] = useState(false);
-  const [submitError, setSubmitError] = useState("");
 
   const advanceTimer = useRef(null);
   const profileRequested = useRef(false);
   const finished = useRef(false);
-  // Guards against a second save starting while one is in flight
-  const submitStarted = useRef(false);
+  // Bumped on each code send, so a late failure from an older one is ignored
+  const sendSeq = useRef(0);
   // Latest session for async handlers that outlive the render they began in
   const sessionRef = useRef(session);
 
@@ -195,6 +206,15 @@ const ManasiRoadmap = () => {
     }, PROGRESS_SAVE_DELAY_MS);
     return () => clearTimeout(timer);
   }, [sessionId, screeningAnswers, scoring.answers, dataset, name, gender, age, country, state, phone]);
+
+  // Wake the email-code functions while the user types their email, so
+  // sending and checking the code don't wait for a cold start
+  const onEmailStep = savedPhase === "details" && session.detailsStep === EMAIL_STEP;
+  useEffect(() => {
+    if (!onEmailStep) return;
+    warmOtpFunction("send-email-otp");
+    warmOtpFunction("verify-email-otp");
+  }, [onEmailStep]);
 
   // ---------- Screening ----------
 
@@ -294,53 +314,78 @@ const ManasiRoadmap = () => {
 
   // ---------- Demographics & email verification ----------
 
-  // Last demographic screen submitted: email the code, then ask for it
-  const handleDetailsComplete = async (finalDetails) => {
-    if (isSendingCode) return;
-    updateSession({ details: finalDetails });
-    setIsSendingCode(true);
+  // Last demographic screen submitted: shows the code screen straight away
+  // and emails the code in the background, so the user never waits on the
+  // email service. A failed send shows up on the code screen.
+  const handleDetailsComplete = (finalDetails) => {
+    const { sessionId: id, otpEmail: lastEmail, otpSentAt: lastSentAt } =
+      sessionRef.current;
+    const send = ++sendSeq.current;
     setDetailsError("");
-    try {
-      await sendEmailOtp({
-        email: finalDetails.email,
-        sessionId: sessionRef.current.sessionId,
-      });
-      setOtpMessage("");
-      updateSession({
-        phase: "otp",
-        otpSentAt: Date.now(),
-        otpEmail: finalDetails.email,
-      });
-    } catch (err) {
+    setOtpMessage("");
+    updateSession({
+      details: finalDetails,
+      phase: "otp",
+      otpSentAt: Date.now(),
+      otpEmail: finalDetails.email,
+    });
+
+    sendEmailOtp({ email: finalDetails.email, sessionId: id }).catch((err) => {
+      // The user has since changed the email or sent again: not relevant now
+      if (send !== sendSeq.current) return;
       const { message, waitSeconds } = describeOtpError(err);
-      // A code already went to this address moments ago: use that one
-      if (waitSeconds && sessionRef.current.otpEmail === finalDetails.email) {
+
+      if (err?.code === "email_address_invalid") {
+        setDetailsError(message);
+        updateSession({ phase: "details", detailsStep: EMAIL_STEP, otpSentAt: null });
+      } else if (waitSeconds && lastEmail === finalDetails.email) {
+        // A code already went to this address moments ago: use that one
         setOtpMessage(
           "We already sent a code to this address. Enter it below, or resend when the timer ends.",
         );
-        updateSession({ phase: "otp" });
+        updateSession({ otpSentAt: lastSentAt });
       } else {
-        setDetailsError(message);
+        setOtpMessage(message);
+        // Nothing went out, so Resend is available right away
+        updateSession({ otpSentAt: null });
       }
-    } finally {
-      setIsSendingCode(false);
-    }
+    });
   };
 
   const handleResendCode = async () => {
     const { sessionId: id, details: d } = sessionRef.current;
+    sendSeq.current++;
+    setOtpMessage("");
     await sendEmailOtp({ email: d.email, sessionId: id });
     updateSession({ otpSentAt: Date.now(), otpEmail: d.email });
   };
 
-  // Throws on a wrong or expired code; the OTP screen shows the error
+  // Checks the code and saves the finished roadmap in one request. Throws
+  // on a wrong or expired code; the OTP screen shows the error.
   const handleVerifyCode = async (code) => {
-    const { sessionId: id, details: d } = sessionRef.current;
-    await verifyEmailOtp({ email: d.email, sessionId: id, code });
-    updateSession({ phase: "thankyou", verifiedEmail: d.email });
+    const s = sessionRef.current;
+    setOtpMessage("");
+    const roadmap = finishedRoadmap(s);
+    const result = await verifyEmailOtp({
+      email: s.details.email,
+      sessionId: s.sessionId,
+      code,
+      roadmap,
+    });
+    updateSession({ phase: "thankyou", verifiedEmail: s.details.email });
+
+    // An older verify-email-otp only verifies the email: save the roadmap
+    // separately then (in the background; the answers are already stored
+    // as progress, this marks it completed)
+    if (!result?.saved) {
+      completeGuestRoadmapSession(s.sessionId, roadmap).catch((err) =>
+        console.error("Roadmap save failed:", err),
+      );
+    }
   };
 
   const handleChangeEmail = () => {
+    sendSeq.current++;
     setOtpMessage("");
     setDetailsError("");
     updateSession({ phase: "details", detailsStep: EMAIL_STEP });
@@ -348,84 +393,26 @@ const ManasiRoadmap = () => {
 
   // ---------- Submit ----------
 
-  // Runs by itself once the thank-you card shows (right after the code is
-  // verified), so the card never offers a second submit. Saving twice is
-  // harmless anyway: the database ignores a repeat for a completed session.
-  const submitRoadmap = async () => {
-    if (submitStarted.current) return;
-    submitStarted.current = true;
-    setSubmitError("");
-
-    try {
-      const s = sessionRef.current;
-      // Checked again here, not just on screen: no verified email, no submit
-      if (!s.verifiedEmail || s.verifiedEmail !== s.details.email) {
-        updateSession({ phase: "otp" });
-        return;
-      }
-
-      const finalDataset = datasetFor(s.screeningAnswers);
-      // The verified email is stored on the session row by verify-email-otp
-      const profile = { ...s.details };
-      delete profile.email;
-
-      try {
-        await completeGuestRoadmapSession(s.sessionId, {
-          screeningAnswers: s.screeningAnswers,
-          domainAnswers: s.scoring.answers,
-          classification: getClassification(finalDataset),
-          demographics: profile,
-        });
-      } catch (err) {
-        // The database doesn't have this email as verified: ask for a code again
-        if (err?.code === "28000") {
-          updateSession({ phase: "otp", verifiedEmail: null });
-          return;
-        }
-        throw err;
-      }
-
-      // Already signed in with this same email: add it to the account now.
-      // Otherwise (or if this fails) it's added when they next sign in.
-      const {
-        data: { session: authSession },
-      } = await supabase.auth.getSession();
-      const user = authSession?.user;
-      if (user?.email?.toLowerCase() === s.details.email) {
-        await linkGuestRoadmaps(user).catch((err) =>
-          console.error("Failed to add roadmap to account:", err),
-        );
-      }
-
-      // Clears the saved progress, so coming back later starts a new
-      // roadmap instead of reopening this one
-      finished.current = true;
-      finishRoadmapSession(s.sessionId, s.details.email);
-      setIsSubmitted(true);
-    } catch (err) {
-      console.error("Roadmap submit failed:", err);
-      setSubmitError(ROADMAP_ERROR_MESSAGE);
-    } finally {
-      submitStarted.current = false;
+  // The roadmap was saved when the code was verified, so Submit only moves
+  // on to the subscription page. Adding it to an account happens there
+  // (and in App) for signed-in users.
+  const submitAndContinue = () => {
+    const s = sessionRef.current;
+    // Checked again here, not just on screen: no verified email, no submit
+    if (!s.verifiedEmail || s.verifiedEmail !== s.details.email) {
+      updateSession({ phase: "otp" });
+      return;
     }
+
+    // Clears the saved progress, so coming back later starts a new
+    // roadmap instead of reopening this one
+    finished.current = true;
+    finishRoadmapSession(s.sessionId, s.details.email);
+    // Replace, so Back doesn't land on the finished roadmap
+    navigate(`${SUBSCRIPTION_PATH}?roadmap=${encodeURIComponent(s.sessionId)}`, {
+      replace: true,
+    });
   };
-
-  // Saves to the server whenever the thank-you card shows unsaved: right
-  // after verifying, or when the page reopens before the save finished.
-  // An error waits for the user to press Try again rather than looping.
-  useEffect(() => {
-    if (phase === "thankyou" && !isSubmitted && !submitError) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      submitRoadmap();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, isSubmitted, submitError]);
-
-  // Replace, so Back doesn't land on the finished roadmap
-  const continueToSubscription = () =>
-    window.location.replace(
-      `${window.location.origin}${SUBSCRIPTION_PATH}?roadmap=${encodeURIComponent(sessionId)}`,
-    );
 
   // ---------- Render ----------
 
@@ -472,7 +459,6 @@ const ManasiRoadmap = () => {
           }}
           onStepChange={(step) => updateSession({ detailsStep: step })}
           onComplete={handleDetailsComplete}
-          isSending={isSendingCode}
           error={detailsError}
         />
       );
@@ -483,7 +469,7 @@ const ManasiRoadmap = () => {
         <EmailOtpVerification
           email={details.email}
           sentAt={session.otpEmail === details.email ? session.otpSentAt : null}
-          initialMessage={otpMessage}
+          sendMessage={otpMessage}
           onVerify={handleVerifyCode}
           onResend={handleResendCode}
           onChangeEmail={handleChangeEmail}
@@ -491,14 +477,7 @@ const ManasiRoadmap = () => {
       );
     }
 
-    return (
-      <RoadmapCompleted
-        isSaving={!isSubmitted && !submitError}
-        error={submitError}
-        onRetry={submitRoadmap}
-        onContinue={continueToSubscription}
-      />
-    );
+    return <RoadmapCompleted onSubmit={submitAndContinue} />;
   };
 
   return (

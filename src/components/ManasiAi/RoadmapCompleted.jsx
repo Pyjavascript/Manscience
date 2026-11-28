@@ -1,10 +1,10 @@
 import { motion } from "framer-motion";
 import { BRAIN_IMAGE_URL, ROADMAP_CONTROL_HEIGHT } from "./constants";
 
-// Thank-you card shown once the email is verified. The roadmap saves on its
-// own while this shows; the button then only goes on to the subscription
-// page. If saving fails, the button retries it instead.
-const RoadmapCompleted = ({ isSaving, error, onRetry, onContinue }) => (
+// Thank-you card shown once the email is verified. Submit is always
+// clickable: it goes straight to the subscription page while the roadmap
+// finishes saving in the background.
+const RoadmapCompleted = ({ onSubmit }) => (
   <main className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden flex flex-col w-full">
     <motion.div
       initial={{ opacity: 0, scale: 0.95 }}
@@ -33,18 +33,11 @@ const RoadmapCompleted = ({ isSaving, error, onRetry, onContinue }) => (
         </div>
 
         <button
-          onClick={error ? onRetry : onContinue}
-          disabled={isSaving}
-          className={`w-full ${ROADMAP_CONTROL_HEIGHT} flex items-center justify-center bg-[#68270B] hover:bg-[#521e08] text-white font-medium rounded-full text-[16px] md:text-[18px] transition duration-200 active:scale-98 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed`}
+          onClick={onSubmit}
+          className={`w-full ${ROADMAP_CONTROL_HEIGHT} flex items-center justify-center bg-[#68270B] hover:bg-[#521e08] text-white font-medium rounded-full text-[16px] md:text-[18px] transition duration-200 active:scale-98 cursor-pointer`}
         >
-          {isSaving ? "Saving your roadmap" : error ? "Try again" : "Continue"}
+          Submit
         </button>
-
-        {error && (
-          <p role="alert" className="text-[12px] md:text-[14px] text-white/90 pb-2 px-4">
-            {error}
-          </p>
-        )}
       </div>
     </motion.div>
   </main>

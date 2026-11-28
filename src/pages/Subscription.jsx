@@ -35,7 +35,8 @@ export default function Subscription() {
       }
 
       // Attach guest roadmaps saved under this account's email first, so the
-      // one just submitted is readable below
+      // one just submitted is readable below. Only the quick attach step is
+      // waited for; copying into the account carries on in the background.
       await linkGuestRoadmaps(user).catch((err) =>
         console.error("Failed to add roadmaps to account:", err),
       );

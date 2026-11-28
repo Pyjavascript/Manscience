@@ -7,8 +7,11 @@ import {
   generateCode,
   hashCode,
   isUuid,
+  isWarmup,
   json,
   normalizeEmail,
+  runAfterResponse,
+  warmedUp,
   MAX_CODES_PER_EMAIL_PER_HOUR,
   MAX_CODES_PER_SESSION_PER_HOUR,
   OTP_TTL_MINUTES,
@@ -44,16 +47,17 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json(405, { code: "method_not_allowed", message: "Use POST" });
 
-  if (!RESEND_API_KEY || !FROM || !Deno.env.get("OTP_PEPPER")) {
-    console.error("send-email-otp: RESEND_API_KEY, OTP_FROM_EMAIL or OTP_PEPPER is not set");
-    return json(500, { code: "not_configured", message: "Email verification is not set up" });
-  }
-
   let body: Record<string, unknown>;
   try {
     body = await req.json();
   } catch {
     return json(400, { code: "bad_request", message: "Invalid JSON body" });
+  }
+  if (isWarmup(body)) return warmedUp();
+
+  if (!RESEND_API_KEY || !FROM || !Deno.env.get("OTP_PEPPER")) {
+    console.error("send-email-otp: RESEND_API_KEY, OTP_FROM_EMAIL or OTP_PEPPER is not set");
+    return json(500, { code: "not_configured", message: "Email verification is not set up" });
   }
 
   const email = normalizeEmail(body.email);
@@ -66,13 +70,25 @@ Deno.serve(async (req) => {
     const hourAgo = new Date(now - 60 * 60 * 1000).toISOString();
 
     // ---- Rate limits: per address, then per roadmap session ----
-    const { data: recentForEmail, error: emailErr } = await admin
-      .from(TABLE)
-      .select("created_at")
-      .eq("email", email)
-      .gte("created_at", hourAgo)
-      .order("created_at", { ascending: false });
+    // Both looked up at once to save a round trip
+    const [
+      { data: recentForEmail, error: emailErr },
+      { count: sessionCount, error: sessionErr },
+    ] = await Promise.all([
+      admin
+        .from(TABLE)
+        .select("created_at")
+        .eq("email", email)
+        .gte("created_at", hourAgo)
+        .order("created_at", { ascending: false }),
+      admin
+        .from(TABLE)
+        .select("id", { count: "exact", head: true })
+        .eq("session_id", sessionId)
+        .gte("created_at", hourAgo),
+    ]);
     if (emailErr) throw emailErr;
+    if (sessionErr) throw sessionErr;
 
     if (recentForEmail.length) {
       const sinceLast = (now - Date.parse(recentForEmail[0].created_at)) / 1000;
@@ -82,13 +98,6 @@ Deno.serve(async (req) => {
       const oldest = Date.parse(recentForEmail[recentForEmail.length - 1].created_at);
       return rateLimited((oldest + 60 * 60 * 1000 - now) / 1000);
     }
-
-    const { count: sessionCount, error: sessionErr } = await admin
-      .from(TABLE)
-      .select("id", { count: "exact", head: true })
-      .eq("session_id", sessionId)
-      .gte("created_at", hourAgo);
-    if (sessionErr) throw sessionErr;
     if ((sessionCount ?? 0) >= MAX_CODES_PER_SESSION_PER_HOUR) {
       return json(429, {
         code: "rate_limited",
@@ -133,20 +142,27 @@ Deno.serve(async (req) => {
       return json(502, { code: "email_send_failed", message: "Couldn't send the email" });
     }
 
-    // Only the newest code works from now on
-    await admin
-      .from(TABLE)
-      .update({ consumed_at: new Date().toISOString() })
-      .eq("email", email)
-      .eq("session_id", sessionId)
-      .is("consumed_at", null)
-      .neq("id", inserted.id);
+    // Cleanup runs after the reply, so the user isn't kept waiting.
+    // verify-email-otp only ever checks the newest code, so retiring the
+    // older ones a moment later changes nothing.
+    runAfterResponse("send-email-otp cleanup", async () => {
+      // Only the newest code works from now on
+      const { error: retireErr } = await admin
+        .from(TABLE)
+        .update({ consumed_at: new Date().toISOString() })
+        .eq("email", email)
+        .eq("session_id", sessionId)
+        .is("consumed_at", null)
+        .neq("id", inserted.id);
+      if (retireErr) throw retireErr;
 
-    // Housekeeping: codes are useless after a day
-    await admin
-      .from(TABLE)
-      .delete()
-      .lt("created_at", new Date(now - 24 * 60 * 60 * 1000).toISOString());
+      // Housekeeping: codes are useless after a day
+      const { error: purgeErr } = await admin
+        .from(TABLE)
+        .delete()
+        .lt("created_at", new Date(now - 24 * 60 * 60 * 1000).toISOString());
+      if (purgeErr) throw purgeErr;
+    });
 
     return json(200, { sent: true });
   } catch (err) {

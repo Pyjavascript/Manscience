@@ -18,8 +18,9 @@ import {
 // roadmap to the roadmap backend, fills the profile and copies the answers
 // into chat history. A roadmap whose copy fails is retried on next sign-in.
 
-// One run per user at a time, so App and a page can both call it safely
-const runs = new Map();
+// Roadmaps being copied right now, so App and a page calling this at the
+// same time don't copy one twice
+const copying = new Set();
 
 const copyToAccount = async (userId, s) => {
   const screening = s.screening_answers || [];
@@ -46,22 +47,28 @@ const copyToAccount = async (userId, s) => {
   await markRoadmapSessionSynced(s.id);
 };
 
-// Resolves to the roadmaps that were waiting to be copied into the account
-export const linkGuestRoadmaps = (user) => {
-  if (!user?.id) return Promise.resolve([]);
-  if (!runs.has(user.id)) {
-    const run = (async () => {
-      const sessions = await linkMyRoadmapSessions();
-      for (const s of sessions) {
-        try {
-          await copyToAccount(user.id, s);
-        } catch (err) {
-          console.error(`Failed to add roadmap ${s.id} to account:`, err);
-        }
-      }
-      return sessions;
-    })().finally(() => runs.delete(user.id));
-    runs.set(user.id, run);
+// Copies in the background, one roadmap after another
+const copyInBackground = async (userId, sessions) => {
+  for (const s of sessions) {
+    try {
+      await copyToAccount(userId, s);
+    } catch (err) {
+      console.error(`Failed to add roadmap ${s.id} to account:`, err);
+    } finally {
+      copying.delete(s.id);
+    }
   }
-  return runs.get(user.id);
+};
+
+// Attaches the user's guest roadmaps to their account (one quick database
+// call) and resolves as soon as that's done, to the roadmaps waiting to be
+// copied. The slow copying (roadmap backend, chat history) carries on in
+// the background, so pages don't wait for it.
+export const linkGuestRoadmaps = async (user) => {
+  if (!user?.id) return [];
+  const sessions = await linkMyRoadmapSessions();
+  const toCopy = sessions.filter((s) => !copying.has(s.id));
+  for (const s of toCopy) copying.add(s.id);
+  copyInBackground(user.id, toCopy);
+  return sessions;
 };
