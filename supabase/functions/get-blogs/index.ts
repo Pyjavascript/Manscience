@@ -1,78 +1,3 @@
-// import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
-
-// const corsHeaders = {
-//   'Access-Control-Allow-Origin': '*',
-//   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-//   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-// }
-
-// serve(async (req) => {
-//   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
-
-//   try {
-//     const token = Deno.env.get("WEBFLOW_API_TOKEN");
-    
-//     // Parse incoming URL to extract search parameters dynamically
-//     const requestUrl = new URL(req.url);
-//     const targetCollectionUrl = requestUrl.searchParams.get("collection");
-    
-//     // Handle GET Requests
-//     if (req.method === 'GET') {
-//       const collectionId = targetCollectionUrl || "6a19c17541e0a2e267e7184f";
-//       const baseUrl = `https://api.webflow.com/v2/collections/${collectionId}/items`;
-      
-//       const response = await fetch(baseUrl, {
-//         headers: { 'Authorization': `Bearer ${token}`, 'accept': 'application/json' }
-//       });
-//       const data = await response.json();
-//       return new Response(JSON.stringify(data), { headers: corsHeaders, status: 200 });
-//     }
-
-//     // Handle POST Requests (Both Creation and Deletion routing)
-//     if (req.method === 'POST') {
-//       const body = await req.json();
-      
-//       // DYNAMIC COLLECTION SELECTION: Read from body first, then URL param, then default therapy string
-//       const finalCollectionId = body.collectionId || targetCollectionUrl || "6a19c17541e0a2e267e7184f";
-
-//       // Fix Deletion Root: Dynamic URL string construction
-//       if (body.action === "delete" && body.itemId) {
-//         const deleteUrl = `https://api.webflow.com/v2/collections/${finalCollectionId}/items/${body.itemId}`;
-//         const response = await fetch(deleteUrl, {
-//           method: 'DELETE',
-//           headers: { 'Authorization': `Bearer ${token}` }
-//         });
-        
-//         if (!response.ok) {
-//           const errData = await response.text();
-//           return new Response(JSON.stringify({ error: errData }), { headers: corsHeaders, status: response.status });
-//         }
-        
-//         return new Response(JSON.stringify({ success: true, id: body.itemId }), { 
-//           headers: corsHeaders, 
-//           status: 200 
-//         });
-//       }
-
-//       // Normal creation routing
-//       const baseUrl = `https://api.webflow.com/v2/collections/${finalCollectionId}/items`;
-//       const response = await fetch(baseUrl, {
-//         method: 'POST',
-//         headers: {
-//           'Authorization': `Bearer ${token}`,
-//           'accept': 'application/json',
-//           'content-type': 'application/json'
-//         },
-//         body: JSON.stringify(body)
-//       });
-//       const data = await response.json();
-//       return new Response(JSON.stringify(data), { headers: corsHeaders, status: response.status });
-//     }
-
-//   } catch (error) {
-//     return new Response(JSON.stringify({ error: error.message }), { headers: corsHeaders, status: 500 });
-//   }
-// });
 
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
@@ -84,10 +9,11 @@ const corsHeaders = {
 }
 
 // 1. Standalone Function to Handle Fetching Items (GET)
-// Webflow returns at most 100 items per request, so keep paging until every item is loaded
-async function handleGetItems(collectionId: string, token: string) {
-  const baseUrl = `https://api.webflow.com/v2/collections/${collectionId}/items`;
-  const items: unknown[] = [];
+// Webflow returns at most 100 items per request, so keep paging until every item is loaded.
+// With liveOnly (GET ?live=1) it returns just the ids of the items on the live site.
+async function handleGetItems(collectionId: string, token: string, liveOnly = false) {
+  const baseUrl = `https://api.webflow.com/v2/collections/${collectionId}/items${liveOnly ? "/live" : ""}`;
+  const items: { id: string }[] = [];
   let total = 0;
 
   do {
@@ -104,6 +30,13 @@ async function handleGetItems(collectionId: string, token: string) {
     total = data.pagination?.total ?? items.length;
     if (page.length === 0) break;
   } while (items.length < total);
+
+  if (liveOnly) {
+    return new Response(
+      JSON.stringify({ liveItemIds: items.map((item) => item.id) }),
+      { headers: corsHeaders, status: 200 }
+    );
+  }
 
   return new Response(
     JSON.stringify({ items, pagination: { limit: items.length, offset: 0, total } }),
@@ -211,6 +144,28 @@ async function handlePublishItems(collectionId: string, itemIds: string[], token
   return new Response(JSON.stringify(data), { headers: corsHeaders, status: response.status });
 }
 
+// 6. Standalone Function to Unpublish an Item: off the live site, but kept in the CMS as a draft
+async function handleUnpublishItem(collectionId: string, itemId: string, token: string) {
+  const liveUrl = `https://api.webflow.com/v2/collections/${collectionId}/items/${itemId}/live`;
+
+  const response = await fetch(liveUrl, {
+    method: 'DELETE',
+    headers: { 'Authorization': `Bearer ${token}` }
+  });
+
+  // Not live: still mark it as a draft, so the next full site publish doesn't put it live
+  if (response.status === 404) {
+    return await handleUpdateItem(collectionId, itemId, { isDraft: true }, token);
+  }
+
+  if (!response.ok) {
+    const errData = await response.text();
+    return new Response(JSON.stringify({ error: `Failed to unpublish item: ${errData}` }), { headers: corsHeaders, status: response.status });
+  }
+
+  return new Response(JSON.stringify({ success: true, id: itemId }), { headers: corsHeaders, status: 200 });
+}
+
 // --- Main Router Server Handler ---
 serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
@@ -231,7 +186,7 @@ serve(async (req) => {
       if (requestUrl.searchParams.get("schema")) {
         return await handleGetSchema(collectionId, token);
       }
-      return await handleGetItems(collectionId, token);
+      return await handleGetItems(collectionId, token, !!requestUrl.searchParams.get("live"));
     }
 
     // Route POST requests
@@ -252,6 +207,11 @@ serve(async (req) => {
       // Detect if the payload intent is publishing items to the live site
       if (body.action === "publish" && Array.isArray(body.itemIds)) {
         return await handlePublishItems(finalCollectionId, body.itemIds, token);
+      }
+
+      // Detect if the payload intent is taking an item off the live site
+      if (body.action === "unpublish" && body.itemId) {
+        return await handleUnpublishItem(finalCollectionId, body.itemId, token);
       }
 
       // Never fall through to creation for an unrecognised action

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { ArrowLeft } from "./StepFooter";
+import StepHeading from "./StepHeading";
+import StepNav from "./StepNav";
 import { describeOtpError } from "./api";
 import { OTP_LENGTH, OTP_MAX_ATTEMPTS, OTP_RESEND_SECONDS } from "./constants";
 
@@ -33,6 +34,7 @@ const maskEmail = (email) => {
 // a resend countdown and a cap on wrong attempts per code. The code is
 // emailed in the background while this shows; `sendMessage` reports a
 // problem with that send (the parent clears it on resend or verify).
+// Laid out like DemographicsQuestionnaire, so it reads as its next step.
 const EmailOtpVerification = ({
   email,
   sentAt,
@@ -68,7 +70,7 @@ const EmailOtpVerification = ({
     setNotice("");
     try {
       await onVerify(value);
-      // The parent moves on to the thank-you screen
+      // The parent moves on to the plan screen
     } catch (err) {
       const nextAttempts = attempts + 1;
       setAttempts(nextAttempts);
@@ -118,92 +120,81 @@ const EmailOtpVerification = ({
   };
 
   return (
-    <main className="flex-1 min-h-0 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden flex flex-col w-full px-[16px]">
-      <motion.form
+    <main className="flex-1 min-h-0 flex flex-col w-full">
+      <form
         onSubmit={handleSubmit}
         noValidate
-        initial={{ opacity: 0, transform: "translateY(16px)" }}
-        animate={{ opacity: 1, transform: "translateY(0px)" }}
-        transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-        className="my-auto flex flex-col items-center w-full text-center gap-[clamp(20px,4.5dvh,40px)] py-[12px]"
+        className="flex-1 min-h-0 flex flex-col w-full"
       >
-        <div className="flex flex-col items-center gap-[10px]">
-          <p className="text-[13px] md:text-[14px] font-medium text-white/70 tracking-[0.02em]">
-            Verify your email
-          </p>
-          <h1 className="text-[20px] md:text-[30px] font-medium leading-[1.2] tracking-[-0.04em] text-white text-balance">
-            Enter the code we emailed you
-          </h1>
-          <p className="text-[13px] md:text-[15px] text-white/80 leading-normal max-w-[340px] text-balance">
-            We sent a {OTP_LENGTH}-digit code to{" "}
-            <span className="font-semibold text-white">{maskEmail(email)}</span>.
-            It may take a minute to arrive, so check your spam folder too.
-          </p>
+        <div className="flex-1 min-h-0 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden flex flex-col w-full px-[16px]">
+          <motion.div
+            initial={{ opacity: 0, transform: "translateY(16px)" }}
+            animate={{ opacity: 1, transform: "translateY(0px)" }}
+            transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+            className="flex flex-col items-center w-full gap-[clamp(20px,4dvh,30px)] pt-[max(12px,calc(40dvh-200px))] md:pt-[max(12px,calc(40dvh-222px))] pb-[12px]"
+          >
+            <StepHeading
+              eyebrow="Verify your email"
+              title={["Enter the code we", "emailed you"]}
+              hint={[
+                `We sent a ${OTP_LENGTH}-digit code to ${maskEmail(email)}.`,
+                "It may take a minute, so check your spam folder too.",
+              ]}
+            />
+
+            <div className="w-full max-w-[420px] flex flex-col items-center gap-[10px]">
+              <input
+                ref={inputRef}
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]*"
+                maxLength={OTP_LENGTH}
+                value={code}
+                onChange={handleChange}
+                disabled={isVerifying || tooManyAttempts}
+                aria-label="Verification code"
+                aria-invalid={!!error}
+                aria-describedby="otp-status"
+                placeholder={"•".repeat(OTP_LENGTH)}
+                autoFocus
+                className={`w-full h-[70px] md:h-[80px] px-[20px] md:px-[30px] rounded-[24px] lg:rounded-[30px] bg-[#FAF4E8] text-center text-[22px] tracking-[0.5em] indent-[0.5em] font-semibold tabular-nums text-[#68270B] placeholder:text-[#B77145]/60 outline-none manrope disabled:opacity-70 ${
+                  error ? "ring-1 ring-red-400" : ""
+                }`}
+              />
+
+              <button
+                type="button"
+                onClick={resend}
+                disabled={resendIn > 0 || isResending || isVerifying}
+                className="h-[44px] px-[12px] text-white text-[13px] md:text-[14px] font-medium underline underline-offset-4 decoration-white/40 tabular-nums transition-opacity duration-200 enabled:cursor-pointer enabled:hover:opacity-80 disabled:no-underline disabled:cursor-not-allowed"
+              >
+                {isResending
+                  ? "Sending"
+                  : resendIn > 0
+                    ? `Resend in ${resendIn}s`
+                    : "Resend code"}
+              </button>
+
+              <p
+                id="otp-status"
+                role={error ? "alert" : "status"}
+                className="min-h-[18px] px-[20px] text-[12px] md:text-[13px] font-medium text-center text-white manrope"
+              >
+                {error || notice}
+              </p>
+            </div>
+          </motion.div>
         </div>
 
-        <div className="w-full max-w-[420px] flex flex-col gap-[10px]">
-          <input
-            ref={inputRef}
-            type="text"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            pattern="[0-9]*"
-            maxLength={OTP_LENGTH}
-            value={code}
-            onChange={handleChange}
-            disabled={isVerifying || tooManyAttempts}
-            aria-label="Verification code"
-            aria-invalid={!!error}
-            aria-describedby="otp-status"
-            placeholder={"•".repeat(OTP_LENGTH)}
-            autoFocus
-            className={`w-full h-[60px] px-[20px] rounded-[24px] bg-white text-center text-[22px] tracking-[0.5em] indent-[0.5em] font-semibold tabular-nums text-[#68270B] placeholder:text-[#B77145]/60 outline-none manrope disabled:opacity-70 ${
-              error ? "ring-1 ring-red-400" : ""
-            }`}
-          />
-
-          <button
-            type="submit"
-            disabled={!canVerify}
-            className="w-full h-[60px] flex items-center justify-center rounded-full bg-[#FAF4E8] text-[#68270B] text-[15px] md:text-[16px] font-semibold md:font-medium transition-[background-color,color,opacity,transform] duration-200 enabled:cursor-pointer enabled:hover:bg-[#68270B] enabled:hover:text-white enabled:active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed"
-          >
-            {isVerifying ? "Verifying" : "Verify"}
-          </button>
-
-          <p
-            id="otp-status"
-            role={error ? "alert" : "status"}
-            className="min-h-[18px] px-[20px] text-[12px] md:text-[13px] font-medium text-white manrope"
-          >
-            {error || notice}
-          </p>
-        </div>
-
-        <footer className="w-full max-w-[420px] flex items-center justify-between gap-[12px]">
-          <button
-            type="button"
-            onClick={onChangeEmail}
-            disabled={isVerifying}
-            className="h-[44px] flex items-center gap-[8px] text-white text-[14px] md:text-[15px] font-semibold md:font-medium cursor-pointer transition-opacity duration-200 hover:opacity-80 disabled:cursor-not-allowed"
-          >
-            <ArrowLeft />
-            Change email
-          </button>
-
-          <button
-            type="button"
-            onClick={resend}
-            disabled={resendIn > 0 || isResending || isVerifying}
-            className="h-[44px] text-white text-[14px] md:text-[15px] font-semibold md:font-medium underline underline-offset-4 decoration-white/40 tabular-nums transition-opacity duration-200 enabled:cursor-pointer enabled:hover:opacity-80 disabled:no-underline disabled:opacity-60 disabled:cursor-not-allowed"
-          >
-            {isResending
-              ? "Sending"
-              : resendIn > 0
-                ? `Resend in ${resendIn}s`
-                : "Resend code"}
-          </button>
-        </footer>
-      </motion.form>
+        <StepNav
+          onBack={onChangeEmail}
+          backLabel="Change email"
+          backDisabled={isVerifying}
+          nextLabel={isVerifying ? "Verifying" : "Verify"}
+          nextDisabled={!canVerify}
+        />
+      </form>
     </main>
   );
 };

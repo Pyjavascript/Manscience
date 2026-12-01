@@ -15,7 +15,11 @@ import {
   buildRoadmapTimeline,
   getRoadmapUrl,
 } from "../components/ManasiAi/helpers";
-import { fetchChatHistory } from "../components/ManasiAi/api";
+import {
+  fetchChatHistory,
+  fetchCompletedRoadmapSessions,
+} from "../components/ManasiAi/api";
+import { linkGuestRoadmaps } from "../components/ManasiAi/linkGuestRoadmaps";
 import ProfileHistoryModal from "../components/ProfileHistoryModal";
 import ProfileInfoModal from "../components/ProfileInfoModal";
 import SelectDropdown from "../components/ManasiAi/SelectDropdown";
@@ -75,7 +79,10 @@ export default function Profile() {
   const [showPasswords, setShowPasswords] = useState(false);
 
   // --- ROADMAP STATES ---
-  const [roadmapTimeline, setRoadmapTimeline] = useState([]);
+  // null until first loaded
+  const [roadmapTimeline, setRoadmapTimeline] = useState(null);
+  // Bumped on each load, so a slower, older one can't replace newer results
+  const journeySeq = useRef(0);
   const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
   const [isInfoModalOpen, setIsInfoModalOpen] = useState(false);
 
@@ -90,7 +97,11 @@ export default function Profile() {
 
     if (!user) return;
     setUser(user);
-    loadJourney(user.id);
+    // Attach roadmaps saved under this account's email first, so one that
+    // was just finished is included
+    linkGuestRoadmaps(user)
+      .catch((err) => console.error("Failed to add roadmaps to account:", err))
+      .then(() => loadJourney(user.id));
 
     const { data } = await supabase
       .from("subscriptions")
@@ -107,20 +118,27 @@ export default function Profile() {
     setDbUser(userData);
   }
 
-  // Stored roadmap plus every roadmap attempt from the AI chat history
+  // Completed roadmap sessions, plus older roadmaps from the AI chat
+  // history and the stored result
   async function loadJourney(userId) {
+    const seq = ++journeySeq.current;
     try {
-      const [{ data: roadmapRow }, chatRecords] = await Promise.all([
+      const [{ data: roadmapRow }, chatRecords, sessions] = await Promise.all([
         supabase
           .from(ROADMAP_RESULTS_TABLE)
           .select("*")
           .eq("user_id", userId)
           .maybeSingle(),
         fetchChatHistory(userId),
+        fetchCompletedRoadmapSessions(userId),
       ]);
-      setRoadmapTimeline(buildRoadmapTimeline(chatRecords || [], roadmapRow));
+      if (seq !== journeySeq.current) return;
+      setRoadmapTimeline(
+        buildRoadmapTimeline(chatRecords || [], roadmapRow, sessions),
+      );
     } catch (err) {
       console.error("Error loading roadmap journey:", err.message);
+      if (seq === journeySeq.current) setRoadmapTimeline((prev) => prev ?? []);
     }
   }
 
@@ -666,7 +684,11 @@ export default function Profile() {
             My Journey
           </span>
           <button
-            onClick={() => setIsHistoryModalOpen(true)}
+            onClick={() => {
+              setIsHistoryModalOpen(true);
+              // Pick up anything finished since the page loaded
+              if (user) loadJourney(user.id);
+            }}
             className="bg-[#B77145] hover:opacity-90 text-white text-[14px] md:text-[16px] font-semibold rounded-[30px] md:rounded-[40px] transition md:h-20 h-15 w-27.5 md:w-[160px] shrink-0 cursor-pointer"
           >
             View

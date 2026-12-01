@@ -11,6 +11,19 @@ export const generateSessionId = () => {
   return "session_" + Math.random().toString(36).substring(2, 11);
 };
 
+// ---------- Names ----------
+// The roadmap asks for first and last name; everywhere else (profile,
+// account) keeps one full name
+
+export const fullName = ({ firstName, lastName }) =>
+  `${firstName.trim()} ${lastName.trim()}`.trim();
+
+// The first word is the first name, the rest the last name
+export const splitName = (name) => {
+  const [firstName = "", ...rest] = name.trim().split(/\s+/);
+  return { firstName, lastName: rest.join(" ") };
+};
+
 // ---------- Message factories ----------
 
 export const createUserMessage = (content) => ({
@@ -213,15 +226,32 @@ export const getRoadmapProgress = (record) => {
   return { answered, total, isComplete: answered >= total };
 };
 
-// Every roadmap attempt, newest first. Falls back to the stored result's
-// date when the chat history has no finished attempt for it.
-export const buildRoadmapTimeline = (records, roadmapRow) => {
-  const entries = records.filter(isRoadmapSession).map((record) => ({
-    id: record.session_id,
-    date: record.updated_at,
-    turns: record.history || [],
-    ...getRoadmapProgress(record),
-  }));
+// Every roadmap attempt, newest first. Completed sessions (from
+// roadmap_sessions) replace their chat history copy, which can be partial
+// and is dated when it was copied. Chat history covers roadmaps from before
+// sessions existed. Falls back to the stored result's date when neither
+// has a finished attempt.
+export const buildRoadmapTimeline = (
+  records,
+  roadmapRow,
+  completedSessions = [],
+) => {
+  const sessionIds = new Set(completedSessions.map((s) => s.id));
+  const entries = [
+    ...completedSessions.map((s) => ({
+      id: s.id,
+      date: s.completed_at,
+      isComplete: true,
+    })),
+    ...records
+      .filter((r) => isRoadmapSession(r) && !sessionIds.has(r.session_id))
+      .map((record) => ({
+        id: record.session_id,
+        date: record.updated_at,
+        turns: record.history || [],
+        ...getRoadmapProgress(record),
+      })),
+  ];
 
   if (roadmapRow?.updated_at && !entries.some((e) => e.isComplete)) {
     entries.push({

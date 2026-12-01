@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Phones held sideways */
+@custom-variant short-landscape (@media (orientation: landscape) and (max-height: 500px));
+
 /* ManaScience brand palette (from manascience.webflow.io) */
 @theme {
   --color-brand: #b77145;

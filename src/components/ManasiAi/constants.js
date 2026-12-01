@@ -17,6 +17,12 @@ export const FEEDBACK_MAX_CHARS = 1000;
 export const BRAIN_IMAGE_URL =
   "https://res.cloudinary.com/dspwbbjyt/image/upload/v1785586774/brainImg_obpn0v.svg";
 
+// Pictures on the roadmap's gender cards
+export const MALE_IMAGE_URL =
+  "https://res.cloudinary.com/dspwbbjyt/image/upload/v1796115029/Male_card_wq0fbc.png";
+export const FEMALE_IMAGE_URL =
+  "https://res.cloudinary.com/dspwbbjyt/image/upload/v1796115028/Female_card_kahtys.png";
+
 // "How to use Manasi AI" video shown in the tutorial pop-up.
 // Must be a direct video file link (e.g. .mp4), not a YouTube page link.
 export const TUTORIAL_VIDEO_URL = "https://res.cloudinary.com/dspwbbjyt/video/upload/v1786289444/SAAS_video_yww5gm.mp4";

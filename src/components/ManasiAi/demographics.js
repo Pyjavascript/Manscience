@@ -2,8 +2,9 @@ import { Country, State } from "country-state-city";
 
 // Shared by the roadmap details form and the profile edit pop-up
 
-// Order of the demographic screens. Country and state share "location".
-export const DEMOGRAPHIC_STEPS = ["name", "gender", "age", "location", "phone", "email"];
+// Order of the demographic screens. "location" asks age, country and state;
+// "contact" asks phone and email.
+export const DEMOGRAPHIC_STEPS = ["name", "gender", "location", "contact"];
 
 export const GENDER_OPTIONS = ["Male", "Female" , "Prefer not to say"];
 

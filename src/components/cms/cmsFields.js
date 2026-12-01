@@ -45,8 +45,12 @@ export const fieldsFromSchema = (schema) => {
     .sort((a, b) => (a.key === "name" ? -1 : b.key === "name" ? 1 : 0));
 };
 
-// Staged edits newer than the last publish aren't visible on the live site yet
+// `isLive` comes from fetchCmsItemsWithLiveStatus; without it, make the best guess
+export const isItemLive = (item) => item.isLive ?? (!!item.lastPublished && !item.isDraft);
+
+// Unpublished items, and staged edits newer than the last publish, aren't on the live site
 export const hasUnpublishedChanges = (item) =>
+  item.isLive === false ||
   !item.lastPublished ||
   (!!item.lastUpdated && new Date(item.lastUpdated) > new Date(item.lastPublished));
 

@@ -10,7 +10,7 @@ const PLANS = [
     tabLabel: "Starter",
     title: "Single Roadmap",
     subtitle: "A personalized roadmap for your therapy journey.",
-    price: "₹1,499",
+    price: "₹999",
     period: "",
     buttonText: "Get Involved",
     image:
@@ -30,7 +30,7 @@ const PLANS = [
     subtitle:
       "Consistent guidance and structured support designed for families.",
     price: "₹2,999",
-    period: "/quarter",
+    period: "",
     buttonText: "Get Involved",
     image:
       "https://res.cloudinary.com/dspwbbjyt/image/upload/v1795687013/Group_1261154510_1_f7ljrg.png",
@@ -48,7 +48,7 @@ const PLANS = [
     title: "Yearly Care",
     subtitle: "A year of guidance, resources and roadmap updates",
     price: "₹9,999",
-    period: "/year",
+    period: "",
     buttonText: "Get Involved",
     image:
       "https://res.cloudinary.com/dspwbbjyt/image/upload/v1789202513/Group_1261154509_r7pqmu.png",

@@ -1,5 +1,5 @@
 import { DEFAULT_COUNTRY, QUESTIONNAIRE } from "./constants.js";
-import { generateSessionId } from "./helpers.js";
+import { generateSessionId, splitName } from "./helpers.js";
 
 // The roadmap is taken before signing in, so progress is kept in the
 // browser under one guest session id. A refresh picks up where the user
@@ -8,19 +8,21 @@ import { generateSessionId } from "./helpers.js";
 const STORAGE_KEY = "manasi_roadmap_session";
 const COMPLETED_KEY = "manasi_roadmap_completed";
 const COMPLETED_EMAIL_KEY = "manasi_roadmap_completed_email";
-const STORAGE_VERSION = 1;
+const STORAGE_VERSION = 2;
 
 export const ROADMAP_PHASES = [
   "screening",
   "intro",
   "scoring",
+  "thankyou",
   "details",
   "otp",
-  "thankyou",
+  "plan",
 ];
 
 export const EMPTY_DETAILS = {
-  name: "",
+  firstName: "",
+  lastName: "",
   gender: "",
   age: "",
   country: DEFAULT_COUNTRY,
@@ -43,10 +45,27 @@ export const createRoadmapSession = () => ({
   // When the last code was sent and to which address, for the resend countdown
   otpSentAt: null,
   otpEmail: null,
-  // The address whose code was verified for this session. The thank-you
-  // screen only shows while the details email still matches it.
+  // The address whose code was verified for this session. The plan screen
+  // only shows while the details email still matches it.
   verifiedEmail: null,
 });
+
+// Version 1 had one name field, six detail steps (name, gender, age,
+// location, phone, email) and the thank-you card last, after the code.
+// Moves such a save to today's shape so nobody loses their progress.
+const migrateSession = (s) => {
+  if (s?.version !== 1) return s;
+  const { name = "", ...details } = s.details;
+  const { firstName, lastName } = splitName(name);
+  return {
+    ...s,
+    version: STORAGE_VERSION,
+    phase: s.phase === "thankyou" ? "plan" : s.phase,
+    details: { ...details, firstName, lastName },
+    // Without a last name, the name screen has to be filled in again
+    detailsStep: lastName ? ([0, 1, 2, 2, 3, 3][s.detailsStep] ?? 0) : 0,
+  };
+};
 
 const isValidSession = (s) =>
   s &&
@@ -63,7 +82,7 @@ const isValidSession = (s) =>
 // The saved session, or a new one if none is saved or it can't be read
 export const loadRoadmapSession = () => {
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    const saved = migrateSession(JSON.parse(localStorage.getItem(STORAGE_KEY)));
     if (isValidSession(saved)) {
       return {
         ...createRoadmapSession(),
@@ -77,6 +96,15 @@ export const loadRoadmapSession = () => {
   return createRoadmapSession();
 };
 
+// True if this browser has a started, unfinished roadmap that the roadmap
+// page will resume. Once the email is verified the roadmap is already
+// saved, so it no longer counts even if Continue hasn't been clicked.
+export const hasPendingRoadmap = () => {
+  const { screeningAnswers, verifiedEmail, details } = loadRoadmapSession();
+  const isSaved = !!verifiedEmail && verifiedEmail === details.email;
+  return screeningAnswers.length > 0 && !isSaved;
+};
+
 export const persistRoadmapSession = (session) => {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
@@ -85,9 +113,9 @@ export const persistRoadmapSession = (session) => {
   }
 };
 
-// Called once the roadmap is submitted. Remembers which session was
-// completed and its verified email so the subscription page can find it,
-// and clears the progress so the next visit starts a new roadmap.
+// Called when the user leaves the finished roadmap. Remembers which session was
+// completed and its verified email, so the subscription cards and page can
+// find it, and clears the progress so the next visit starts a new roadmap.
 export const finishRoadmapSession = (sessionId, email) => {
   try {
     localStorage.removeItem(STORAGE_KEY);

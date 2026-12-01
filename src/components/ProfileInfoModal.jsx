@@ -17,7 +17,10 @@ import {
   normalizeRoadmapResult,
   buildRoadmapTimeline,
 } from "./ManasiAi/helpers";
-import { fetchChatHistory } from "./ManasiAi/api";
+import {
+  fetchChatHistory,
+  fetchCompletedRoadmapSessions,
+} from "./ManasiAi/api";
 import { DEFAULT_COUNTRY } from "./ManasiAi/constants";
 import {
   COUNTRY_NAMES,
@@ -64,28 +67,40 @@ async function loadProfileData() {
   } = await supabase.auth.getUser();
   if (!user) return null;
 
-  const [{ data: dbUser }, { data: subscription }, { data: roadmapRow }, chats] =
-    await Promise.all([
-      supabase.from("users").select("*").eq("id", user.id).maybeSingle(),
-      supabase
-        .from("subscriptions")
-        .select("*")
-        .eq("user_id", user.id)
-        .maybeSingle(),
-      supabase
-        .from(ROADMAP_RESULTS_TABLE)
-        .select("*")
-        .eq("user_id", user.id)
-        .maybeSingle(),
-      fetchChatHistory(user.id),
-    ]);
+  const [
+    { data: dbUser },
+    { data: subscription },
+    { data: roadmapRow },
+    chats,
+    sessions,
+  ] = await Promise.all([
+    supabase.from("users").select("*").eq("id", user.id).maybeSingle(),
+    supabase
+      .from("subscriptions")
+      .select("*")
+      .eq("user_id", user.id)
+      .maybeSingle(),
+    supabase
+      .from(ROADMAP_RESULTS_TABLE)
+      .select("*")
+      .eq("user_id", user.id)
+      .maybeSingle(),
+    fetchChatHistory(user.id),
+    fetchCompletedRoadmapSessions(user.id),
+  ]);
 
   return {
     user,
     dbUser,
     subscription,
     roadmap: normalizeRoadmapResult(roadmapRow),
-    timeline: buildRoadmapTimeline(chats || [], roadmapRow),
+    timeline: buildRoadmapTimeline(chats || [], roadmapRow, sessions),
+    // The stored result is dated when it was saved to the account, so it's
+    // only used for roadmaps from before sessions existed
+    lastCompletedAt:
+      sessions[0]?.completed_at ||
+      roadmapRow?.updated_at ||
+      roadmapRow?.created_at,
   };
 }
 
@@ -160,11 +175,12 @@ const DetailsView = ({
   cancellingSubscription,
   onLogout,
 }) => {
-  const { user, dbUser, subscription, roadmap, timeline } = data;
+  const { user, dbUser, subscription, roadmap, timeline, lastCompletedAt } =
+    data;
   const memberSince = formatDate(dbUser?.created_at || user?.created_at);
   const classification = classificationText(roadmap?.classification);
   const completedCount = timeline.filter((e) => e.isComplete).length;
-  const lastRoadmapDate = formatDate(roadmap?.updated_at || roadmap?.created_at);
+  const lastRoadmapDate = formatDate(lastCompletedAt);
 
   return (
     <>
@@ -281,9 +297,11 @@ const DetailsView = ({
         ) : (
           <div className="bg-white rounded-[24px] md:rounded-[30px] p-[20px] md:p-[28px]">
             <p className="text-[13px] md:text-[14px] leading-[140%] text-[#B77145]">
-              {timeline.length > 0
-                ? "Your roadmap isn't finished yet. Results will show here once you complete it."
-                : "You haven't taken a roadmap yet."}
+              {completedCount > 0
+                ? "Your roadmap is complete. Results will show here once they're ready."
+                : timeline.length > 0
+                  ? "Your roadmap isn't finished yet. Results will show here once you complete it."
+                  : "You haven't taken a roadmap yet."}
             </p>
           </div>
         )}

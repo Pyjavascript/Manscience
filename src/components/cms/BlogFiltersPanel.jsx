@@ -1,9 +1,17 @@
 import { useState } from "react";
-import { FaCheck, FaEdit, FaPlus, FaTimes, FaTrash } from "react-icons/fa";
-import { deleteCmsItem, deleteCmsItems, describeBulkDelete, saveCmsItem } from "./cmsApi";
+import { FaCheck, FaEdit, FaGlobe, FaPlus, FaTimes, FaTrash } from "react-icons/fa";
+import {
+  deleteCmsItem,
+  deleteCmsItems,
+  describeBulkDelete,
+  describeUnpublish,
+  publishCmsItems,
+  saveCmsItem,
+  unpublishCmsItems,
+} from "./cmsApi";
 import { BulkActionBar, SelectAllCheckbox, SelectModeButton } from "../BulkSelect";
 import { useSelection } from "../useSelection";
-import { UPLOADING, hasUnpublishedChanges, toFormState, uniqueSlug } from "./cmsFields";
+import { UPLOADING, hasUnpublishedChanges, isItemLive, toFormState, uniqueSlug } from "./cmsFields";
 import { INPUT_BASE, ImageField, Switch } from "./CmsControls";
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
@@ -51,8 +59,12 @@ const BlogFiltersPanel = ({
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState({});
   const [saving, setSaving] = useState(false);
-  // In multi-select mode clicking a chip ticks it for bulk delete instead of filtering the blogs
+  const [unpublishing, setUnpublishing] = useState(false);
+  // In multi-select mode clicking a chip ticks it for bulk actions instead of filtering the blogs
   const selection = useSelection(filters.map((item) => item.id));
+  const selectedLiveIds = filters
+    .filter((item) => selection.isSelected(item.id) && isItemLive(item))
+    .map((item) => item.id);
   const colorKey = fields.find((f) => f.type === "color")?.key;
 
   const openEditor = (item) => {
@@ -120,6 +132,19 @@ const BlogFiltersPanel = ({
     }
   };
 
+  const handlePublish = async (item) => {
+    try {
+      setSaving(true);
+      await publishCmsItems(collectionId, [item.id]);
+      alert("Filter published to the live website.");
+      onChanged();
+    } catch (err) {
+      alert(`Failed publishing filter: ${err.message}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleBulkDelete = async () => {
     const ids = selection.selectedIds;
     const noun = ids.length === 1 ? "filter" : "filters";
@@ -143,6 +168,32 @@ const BlogFiltersPanel = ({
       onChanged();
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleBulkUnpublish = async () => {
+    const ids = selectedLiveIds;
+    const noun = ids.length === 1 ? "filter" : "filters";
+    const used = ids.reduce((sum, id) => sum + (countsByFilter.get(id) || 0), 0);
+    const warnings = [
+      used > 0 &&
+        `${used} blog${used === 1 ? " uses" : "s use"} the selected ${noun}. Unpublishing a filter doesn't unpublish its blogs, but they may lose their tag on the website.`,
+      sharedWithTherapies && "This list is also used for therapy categories, so the website's therapy pages are affected too.",
+    ].filter(Boolean);
+    if (
+      !window.confirm(
+        [`Unpublish ${ids.length} ${noun} from the website?`, ...warnings, "Nothing is deleted, and you can publish again at any time."].join("\n\n"),
+      )
+    )
+      return;
+    try {
+      setUnpublishing(true);
+      const result = await unpublishCmsItems(collectionId, ids);
+      selection.stop();
+      alert(describeUnpublish(result, noun));
+      onChanged();
+    } finally {
+      setUnpublishing(false);
     }
   };
 
@@ -218,18 +269,18 @@ const BlogFiltersPanel = ({
             {loading
               ? "Loading filters…"
               : selection.active
-                ? "Click filters to select them, then delete."
+                ? "Click filters to select them, then unpublish or delete."
                 : "Click a filter to show only its blogs."}
           </p>
         </div>
         <div className="flex items-center gap-2">
           {selection.active && (
             <label className="flex items-center gap-2 px-2 text-sm text-gray-600 cursor-pointer">
-              <SelectAllCheckbox selection={selection} disabled={saving} />
+              <SelectAllCheckbox selection={selection} disabled={saving || unpublishing} />
               All
             </label>
           )}
-          {filters.length > 0 && <SelectModeButton selection={selection} disabled={saving} />}
+          {filters.length > 0 && <SelectModeButton selection={selection} disabled={saving || unpublishing} />}
           {!selection.active && (
             <button
               type="button"
@@ -248,6 +299,9 @@ const BlogFiltersPanel = ({
         noun={selection.count === 1 ? "filter" : "filters"}
         onDelete={handleBulkDelete}
         busy={saving}
+        onUnpublish={handleBulkUnpublish}
+        unpublishCount={selectedLiveIds.length}
+        unpublishing={unpublishing}
         className="mt-4"
       />
 
@@ -286,7 +340,7 @@ const BlogFiltersPanel = ({
                   {String(data.name ?? "").trim() || "Untitled"}
                   {hasUnpublishedChanges(item) && (
                     <span className={`ml-1.5 text-[11px] ${active ? "text-white/80" : "text-amber-600"}`}>
-                      {item.lastPublished ? "· edited" : "· draft"}
+                      {isItemLive(item) ? "· edited" : "· draft"}
                     </span>
                   )}
                 </>
@@ -295,6 +349,17 @@ const BlogFiltersPanel = ({
               onClick={() => onSelect(item.id)}
             >
               <span className={`w-px h-4 ${active ? "bg-white/30" : "bg-gray-200"}`} />
+              {!isItemLive(item) && (
+                <button
+                  type="button"
+                  onClick={() => handlePublish(item)}
+                  disabled={saving}
+                  className={`p-2 rounded-full transition ${active ? "hover:bg-white/15" : "text-gray-400 hover:text-green-600"}`}
+                  title="Publish filter"
+                >
+                  <FaGlobe size={11} />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => openEditor(item)}

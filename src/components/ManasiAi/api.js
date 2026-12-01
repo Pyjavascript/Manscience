@@ -254,6 +254,23 @@ export const fetchRoadmapSession = async (sessionId) => {
   return data;
 };
 
+// The signed-in user's completed roadmaps, newest first. These are the
+// source of truth for what was completed and when. Returns [] if the
+// lookup failed, so older roadmaps can still be shown.
+export const fetchCompletedRoadmapSessions = async (userId) => {
+  const { data, error } = await supabase
+    .from("roadmap_sessions")
+    .select("id, completed_at")
+    .eq("user_id", userId)
+    .eq("status", "completed")
+    .order("completed_at", { ascending: false });
+  if (error) {
+    console.error("Completed roadmaps lookup failure:", error);
+    return [];
+  }
+  return data || [];
+};
+
 // Saves answers to the chat history one at a time, in order, starting at
 // `from`. Calls onSaved with the new count after each one so a retry can
 // carry on without saving anything twice. Stops at the first failure.

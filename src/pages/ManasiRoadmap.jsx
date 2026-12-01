@@ -4,11 +4,18 @@ import { AnimatePresence, motion } from "framer-motion";
 import Logo from "../assets/Ai/Logo.svg";
 
 import { supabase } from "../supabase";
-import { QUESTIONNAIRE } from "../components/ManasiAi/constants";
+import {
+  BRAIN_IMAGE_URL,
+  FEMALE_IMAGE_URL,
+  MALE_IMAGE_URL,
+  QUESTIONNAIRE,
+} from "../components/ManasiAi/constants";
 import {
   classifyScreening,
+  fullName,
   getClassification,
   isScoringComplete,
+  splitName,
 } from "../components/ManasiAi/helpers";
 import {
   fetchProfileDetails,
@@ -23,6 +30,7 @@ import {
   loadRoadmapSession,
   persistRoadmapSession,
   finishRoadmapSession,
+  getCompletedRoadmapSessionId,
 } from "../components/ManasiAi/roadmapSession";
 import { DEMOGRAPHIC_STEPS } from "../components/ManasiAi/demographics";
 import ScreeningQuestion from "../components/ManasiAi/ScreeningQuestion";
@@ -30,7 +38,10 @@ import ScreeningComplete from "../components/ManasiAi/ScreeningComplete";
 import DomainScoring from "../components/ManasiAi/DomainScoring";
 import DemographicsQuestionnaire from "../components/ManasiAi/DemographicsQuestionnaire";
 import EmailOtpVerification from "../components/ManasiAi/EmailOtpVerification";
-import RoadmapCompleted from "../components/ManasiAi/RoadmapCompleted";
+import ThankYouCard from "../components/ManasiAi/ThankYouCard";
+import PlanPreview from "../components/ManasiAi/PlanPreview";
+import RoadmapPlans from "../components/ManasiAi/RoadmapPlans";
+import { PLANS } from "../components/ManasiAi/plans";
 import PageBackground from "../components/ManasiAi/PageBackground";
 
 // How long the picked answer stays highlighted before moving on
@@ -38,8 +49,17 @@ const ANSWER_DELAY_MS = 250;
 const PHASE_TRANSITION = { duration: 0.3, ease: "easeOut" };
 // Progress is saved to Supabase once answers stop changing for this long
 const PROGRESS_SAVE_DELAY_MS = 800;
-const SUBSCRIPTION_PATH = "/subscription";
-const EMAIL_STEP = DEMOGRAPHIC_STEPS.indexOf("email");
+// Added to the URL once the roadmap is finished, so a refresh (or Back from
+// the checkout) shows the subscription cards again, not a new roadmap
+const FINISHED_PARAM = "roadmap";
+// The step that asks for the email address
+const CONTACT_STEP = DEMOGRAPHIC_STEPS.indexOf("contact");
+
+// True if the URL is for the roadmap this browser last finished
+const isFinishedRoadmapUrl = () => {
+  const id = new URLSearchParams(window.location.search).get(FINISHED_PARAM);
+  return !!id && id === getCompletedRoadmapSessionId();
+};
 
 const EMPTY_SCORING = { currentDomainIdx: 0, currentQuestionIdx: 0, answers: {} };
 
@@ -66,13 +86,13 @@ const reconcileSession = (s) => {
     currentQuestionIdx < dataset[currentDomainIdx].questions.length;
   const scoringDone = isScoringComplete(s.scoring.answers, dataset);
 
-  if (["details", "otp", "thankyou"].includes(s.phase)) {
+  if (["thankyou", "details", "otp", "plan"].includes(s.phase)) {
     return scoringDone
       ? s
       : { ...s, phase: "scoring", scoring: scoringValid ? s.scoring : EMPTY_SCORING };
   }
   if (s.phase === "scoring") {
-    if (scoringDone) return { ...s, phase: "details" };
+    if (scoringDone) return { ...s, phase: "thankyou" };
     if (!scoringValid) return { ...s, scoring: EMPTY_SCORING };
   }
   if (s.phase === "screening") {
@@ -83,11 +103,15 @@ const reconcileSession = (s) => {
 };
 
 // Saved profile details fill only the fields the user hasn't answered yet.
-// Country and state go together, since the state depends on the country.
+// First and last name go together, as they come from one saved name. So do
+// country and state, since the state depends on the country.
 const fillBlankDetails = (current, saved) => {
   const next = { ...current };
-  for (const key of ["name", "gender", "age", "phone", "email"]) {
+  for (const key of ["gender", "age", "phone", "email"]) {
     if (!next[key] && saved[key]) next[key] = saved[key];
+  }
+  if (!next.firstName && !next.lastName && saved.name) {
+    Object.assign(next, splitName(saved.name));
   }
   if (!next.state && saved.state) {
     next.country = saved.country || next.country;
@@ -99,7 +123,7 @@ const fillBlankDetails = (current, saved) => {
 // The finished roadmap, as sent with the code to be saved on verification.
 // The verified email is stored on the session row by verify-email-otp.
 const finishedRoadmap = (s) => {
-  const demographics = { ...s.details };
+  const demographics = { name: fullName(s.details), ...s.details };
   delete demographics.email;
   return {
     screeningAnswers: s.screeningAnswers,
@@ -110,13 +134,15 @@ const finishedRoadmap = (s) => {
 };
 
 // The roadmap, taken without signing in first:
-// screening -> intro -> scoring -> details (one question per screen, ending
-// with email) -> otp (verify the emailed code) -> thankyou -> /subscription.
+// screening -> intro -> scoring -> thankyou -> details (name, gender, age and
+// location, then phone and email) -> otp (verify the emailed code) -> plan
+// (the chart) -> subscribe (the subscription cards).
 // Progress is kept under one guest session id in the browser (survives a
 // refresh) and saved to Supabase as the user goes. Verifying the code
 // proves the email (no sign-in) and saves the finished roadmap in the same
-// request, so the thank-you card has nothing left to do and Submit just
-// moves on to /subscription.
+// request, so the plan screen has nothing left to do and Continue just
+// moves on to the subscription cards. A saved roadmap can't be changed, so
+// going back from the plan screen shows the details read-only.
 // It is added to an account later, when someone signs in with a confirmed
 // account on that email (see linkGuestRoadmaps).
 const ManasiRoadmap = () => {
@@ -127,6 +153,10 @@ const ManasiRoadmap = () => {
   const { sessionId, phase: savedPhase, screeningAnswers, scoring, details } =
     session;
 
+  // The roadmap is finished and the subscription cards are showing. Kept in
+  // the URL rather than the session, which is cleared by then.
+  const [isFinished, setIsFinished] = useState(isFinishedRoadmapUrl);
+
   // Transient UI state, not worth keeping across a refresh
   const [selectedRating, setSelectedRating] = useState(null);
   const [detailsError, setDetailsError] = useState("");
@@ -134,7 +164,7 @@ const ManasiRoadmap = () => {
 
   const advanceTimer = useRef(null);
   const profileRequested = useRef(false);
-  const finished = useRef(false);
+  const finished = useRef(isFinished);
   // Bumped on each code send, so a late failure from an older one is ignored
   const sendSeq = useRef(0);
   // Latest session for async handlers that outlive the render they began in
@@ -142,12 +172,14 @@ const ManasiRoadmap = () => {
 
   const dataset = useMemo(() => datasetFor(screeningAnswers), [screeningAnswers]);
 
+  // Verified also means saved: both happen in the same request
   const isVerified =
     !!session.verifiedEmail && session.verifiedEmail === details.email;
 
-  // The thank-you screen needs the current email to be the verified one;
+  // The plan screen needs the current email to be the verified one;
   // otherwise the code is asked for again
-  const phase = savedPhase === "thankyou" && !isVerified ? "otp" : savedPhase;
+  const currentPhase = savedPhase === "plan" && !isVerified ? "otp" : savedPhase;
+  const phase = isFinished ? "subscribe" : currentPhase;
 
   const updateSession = (patch) =>
     setSession((prev) => ({
@@ -193,7 +225,7 @@ const ManasiRoadmap = () => {
 
   // Save progress against the guest session as the user goes. The email
   // is left out until it has been verified.
-  const { name, gender, age, country, state, phone } = details;
+  const { firstName, lastName, gender, age, country, state, phone } = details;
   useEffect(() => {
     if (screeningAnswers.length === 0) return;
     const timer = setTimeout(() => {
@@ -201,20 +233,48 @@ const ManasiRoadmap = () => {
         screeningAnswers,
         domainAnswers: scoring.answers,
         classification: dataset.length ? getClassification(dataset) : null,
-        demographics: { name, gender, age, country, state, phone },
+        demographics: {
+          name: fullName({ firstName, lastName }),
+          firstName,
+          lastName,
+          gender,
+          age,
+          country,
+          state,
+          phone,
+        },
       }).catch((err) => console.error("Failed to save roadmap progress:", err));
     }, PROGRESS_SAVE_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [sessionId, screeningAnswers, scoring.answers, dataset, name, gender, age, country, state, phone]);
+  }, [sessionId, screeningAnswers, scoring.answers, dataset, firstName, lastName, gender, age, country, state, phone]);
 
   // Wake the email-code functions while the user types their email, so
   // sending and checking the code don't wait for a cold start
-  const onEmailStep = savedPhase === "details" && session.detailsStep === EMAIL_STEP;
+  const onEmailStep =
+    savedPhase === "details" && session.detailsStep === CONTACT_STEP && !isVerified;
   useEffect(() => {
     if (!onEmailStep) return;
     warmOtpFunction("send-email-otp");
     warmOtpFunction("verify-email-otp");
   }, [onEmailStep]);
+
+  // Load the later screens' pictures while the questions are answered, so
+  // they're ready when those screens open
+  const pastScreening = savedPhase !== "screening";
+  useEffect(() => {
+    if (!pastScreening) return;
+    for (const url of [BRAIN_IMAGE_URL, MALE_IMAGE_URL, FEMALE_IMAGE_URL]) {
+      new Image().src = url;
+    }
+  }, [pastScreening]);
+
+  // Same for the subscription cards, once they're the next screen. Also
+  // keeps the pictures from flashing in when moving between cards.
+  const nearPlans = phase === "plan" || phase === "subscribe";
+  useEffect(() => {
+    if (!nearPlans) return;
+    for (const { image } of PLANS) new Image().src = image;
+  }, [nearPlans]);
 
   // ---------- Screening ----------
 
@@ -305,8 +365,7 @@ const ManasiRoadmap = () => {
       } else {
         updateSession((prev) => ({
           scoring: { ...prev.scoring, answers: updatedAnswers },
-          phase: "details",
-          detailsStep: 0,
+          phase: "thankyou",
         }));
       }
     }, ANSWER_DELAY_MS);
@@ -318,6 +377,12 @@ const ManasiRoadmap = () => {
   // and emails the code in the background, so the user never waits on the
   // email service. A failed send shows up on the code screen.
   const handleDetailsComplete = (finalDetails) => {
+    // Already verified and saved (the user came back from the plan screen)
+    if (isVerified) {
+      updateSession({ phase: "plan" });
+      return;
+    }
+
     const { sessionId: id, otpEmail: lastEmail, otpSentAt: lastSentAt } =
       sessionRef.current;
     const send = ++sendSeq.current;
@@ -337,7 +402,7 @@ const ManasiRoadmap = () => {
 
       if (err?.code === "email_address_invalid") {
         setDetailsError(message);
-        updateSession({ phase: "details", detailsStep: EMAIL_STEP, otpSentAt: null });
+        updateSession({ phase: "details", detailsStep: CONTACT_STEP, otpSentAt: null });
       } else if (waitSeconds && lastEmail === finalDetails.email) {
         // A code already went to this address moments ago: use that one
         setOtpMessage(
@@ -372,7 +437,7 @@ const ManasiRoadmap = () => {
       code,
       roadmap,
     });
-    updateSession({ phase: "thankyou", verifiedEmail: s.details.email });
+    updateSession({ phase: "plan", verifiedEmail: s.details.email });
 
     // An older verify-email-otp only verifies the email: save the roadmap
     // separately then (in the background; the answers are already stored
@@ -388,17 +453,17 @@ const ManasiRoadmap = () => {
     sendSeq.current++;
     setOtpMessage("");
     setDetailsError("");
-    updateSession({ phase: "details", detailsStep: EMAIL_STEP });
+    updateSession({ phase: "details", detailsStep: CONTACT_STEP });
   };
 
-  // ---------- Submit ----------
+  // ---------- Finish ----------
 
-  // The roadmap was saved when the code was verified, so Submit only moves
-  // on to the subscription page. Adding it to an account happens there
+  // The roadmap was saved when the code was verified, so Continue only moves
+  // on to the subscription cards. Adding it to an account happens there
   // (and in App) for signed-in users.
-  const submitAndContinue = () => {
+  const finishAndContinue = () => {
     const s = sessionRef.current;
-    // Checked again here, not just on screen: no verified email, no submit
+    // Checked again here, not just on screen: no verified email, no moving on
     if (!s.verifiedEmail || s.verifiedEmail !== s.details.email) {
       updateSession({ phase: "otp" });
       return;
@@ -408,10 +473,12 @@ const ManasiRoadmap = () => {
     // roadmap instead of reopening this one
     finished.current = true;
     finishRoadmapSession(s.sessionId, s.details.email);
+    setIsFinished(true);
     // Replace, so Back doesn't land on the finished roadmap
-    navigate(`${SUBSCRIPTION_PATH}?roadmap=${encodeURIComponent(s.sessionId)}`, {
-      replace: true,
-    });
+    navigate(
+      { search: `?${FINISHED_PARAM}=${encodeURIComponent(s.sessionId)}` },
+      { replace: true },
+    );
   };
 
   // ---------- Render ----------
@@ -448,6 +515,14 @@ const ManasiRoadmap = () => {
       );
     }
 
+    if (phase === "thankyou") {
+      return (
+        <ThankYouCard
+          onContinue={() => updateSession({ phase: "details", detailsStep: 0 })}
+        />
+      );
+    }
+
     if (phase === "details") {
       return (
         <DemographicsQuestionnaire
@@ -458,7 +533,9 @@ const ManasiRoadmap = () => {
             updateSession({ details: next });
           }}
           onStepChange={(step) => updateSession({ detailsStep: step })}
+          onExit={() => updateSession({ phase: "thankyou" })}
           onComplete={handleDetailsComplete}
+          readOnly={isVerified}
           error={detailsError}
         />
       );
@@ -477,7 +554,14 @@ const ManasiRoadmap = () => {
       );
     }
 
-    return <RoadmapCompleted onSubmit={submitAndContinue} />;
+    if (phase === "subscribe") return <RoadmapPlans />;
+
+    return (
+      <PlanPreview
+        onBack={() => updateSession({ phase: "details", detailsStep: CONTACT_STEP })}
+        onContinue={finishAndContinue}
+      />
+    );
   };
 
   return (
@@ -491,7 +575,7 @@ const ManasiRoadmap = () => {
             aria-label="Go to Manascience home"
             className="inline-block"
           >
-            <img src={Logo} className="w-28.75 md:w-51" alt="Manascience" />
+            <img src={Logo} className="w-28.75 md:w-42 lg:w-51" alt="Manascience" />
           </a>
         </div>
 

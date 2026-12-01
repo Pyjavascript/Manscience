@@ -94,7 +94,7 @@ const CmsItemViewModal = ({
               <span
                 className={`px-2.5 py-1 rounded-full ${unpublished ? "bg-amber-50 text-amber-700" : "bg-green-50 text-green-700"}`}
               >
-                {!item.lastPublished
+                {item.isLive === false || !item.lastPublished
                   ? "Not published"
                   : unpublished
                     ? "Unpublished changes"

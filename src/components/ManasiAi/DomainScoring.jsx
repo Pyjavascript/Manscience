@@ -5,10 +5,10 @@ import { getQuestionWindowStart } from "./helpers";
 
 // Card sizes are plain pixels worked out in JS, never rem, so the cards, the
 // list window and the slide distance always match whatever the page's root
-// font size is. Cards are the same size as the screening question options
-// (70px, 80px from md up, 10px apart); short screens show fewer rows.
+// font size is. Cards are 84px tall on mobile, where the text wraps more, and
+// 80px from md up, 10px apart; short screens show fewer rows.
 const CARD_GAP = 10;
-const CARD_HEIGHT = 70;
+const CARD_HEIGHT = 84;
 const MD_CARD_HEIGHT = 80;
 const MD_QUERY = "(min-width: 768px)";
 const MAX_VISIBLE_ROWS = 4;
@@ -115,17 +115,19 @@ const DomainScoring = ({ scoringState, onRatingSelect, scrollRef }) => {
   return (
     <main
       ref={mainRef}
-      className="flex-1 min-h-0 flex flex-col items-center md:justify-center text-center max-w-2xl w-full mx-auto px-5 md:px-4 pt-4 md:pt-0"
+      className="flex-1 min-h-0 flex flex-col items-center md:justify-center text-center max-w-2xl w-full mx-auto px-[16px] pt-4 md:pt-0"
     >
       {/* Step, domain name and progress */}
       <div
         ref={headerRef}
         className="flex flex-col items-center gap-3 w-full shrink-0"
       >
-        <div className="bg-white/10 px-5 py-2.5 rounded-full inline-block">
-          <span className="text-[15px] font-semibold tracking-wide text-white">
-            Step {currentStepNum}/{totalDomains}
-          </span>
+        {/* Same progress circle as the screening questions */}
+        <div
+          className="size-[45px] md:size-[55px] shrink-0 flex items-center justify-center rounded-full bg-[#B77145] text-white text-[12px] md:text-[14px] font-medium tabular-nums"
+          aria-label={`Step ${currentStepNum} of ${totalDomains}`}
+        >
+          {currentStepNum}/{totalDomains}
         </div>
 
         <h2 className="text-[24px] md:text-[30px] font-medium text-white tracking-[-4%] leading-[1.2] text-balance">
@@ -186,15 +188,12 @@ const DomainScoring = ({ scoringState, onRatingSelect, scrollRef }) => {
                     <motion.div
                       key={idx}
                       initial={false}
-                      animate={{
-                        opacity: isCurrent ? 1 : 0.45,
-                        transform: isCurrent ? "scale(1)" : "scale(0.92)",
-                      }}
+                      animate={{ opacity: isCurrent ? 1 : 0.45 }}
                       transition={SLIDE_TRANSITION}
                       style={{ height: cardHeight }}
-                      className="relative w-full rounded-[24px] text-[15px] md:text-[16px] leading-[1.3] font-semibold text-left shrink-0 overflow-hidden bg-[#68270B]/20 text-white/80"
+                      className="relative w-full rounded-[24px] lg:rounded-[30px] text-[15px] md:text-[16px] leading-[1.3] font-semibold text-left shrink-0 overflow-hidden bg-[#68270B]/20 text-white/80"
                     >
-                      <span className="absolute inset-0 flex items-center px-[20px] md:px-[30px]">
+                      <span className="absolute inset-0 flex items-center px-[20px]">
                         {label}
                       </span>
                       {/* White highlight crossfades in, instead of animating colors */}
@@ -203,7 +202,7 @@ const DomainScoring = ({ scoringState, onRatingSelect, scrollRef }) => {
                         initial={false}
                         animate={{ opacity: isCurrent ? 1 : 0 }}
                         transition={SLIDE_TRANSITION}
-                        className="absolute inset-0 flex items-center px-[20px] md:px-[30px] bg-[#FAFAE8] text-[#68270B]"
+                        className="absolute inset-0 flex items-center px-[20px] bg-[#FAFAE8] text-[#68270B]"
                       >
                         {label}
                       </motion.span>
@@ -222,8 +221,8 @@ const DomainScoring = ({ scoringState, onRatingSelect, scrollRef }) => {
         className="flex-1 md:flex-none min-h-[24px] md:min-h-[28px]"
       />
 
-      {/* Rating controls: always visible and the same size. 60px circles
-          that only shrink if a very narrow phone needs it */}
+      {/* Rating controls: always visible. Five rounded squares that share the
+          cards' full width, with the same 10px gap, so the edges line up */}
       <div
         ref={ratingsRef}
         className="flex flex-col items-center gap-3 shrink-0 w-full pb-2 md:pb-0"
@@ -235,7 +234,7 @@ const DomainScoring = ({ scoringState, onRatingSelect, scrollRef }) => {
               <button
                 key={num}
                 onClick={() => onRatingSelect(num)}
-                className={`flex-1 min-w-0 max-w-[60px] aspect-square rounded-full flex items-center justify-center font-semibold text-[17px] transition-[background-color,color,transform] duration-150 cursor-pointer ${
+                className={`flex-1 min-w-0 max-w-[60px] aspect-square rounded-[24px] flex items-center justify-center font-semibold text-[17px] transition-[background-color,color,transform] duration-150 cursor-pointer ${
                   isSelected
                     ? "bg-[#68270B] text-white scale-105"
                     : "bg-white text-[#68270B] hover:bg-white/90"

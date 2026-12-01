@@ -1,11 +1,12 @@
+import { useState } from "react";
 import { AI_PAGE_PATH, getRoadmapUrl } from "./ManasiAi/helpers";
+import { hasPendingRoadmap } from "./ManasiAi/roadmapSession";
 
 // Shared type scale so every card in the pop-up reads the same way
 const CARD_CLASS = "bg-white rounded-[24px] md:rounded-[30px] p-5 md:p-7";
 const CARD_TITLE_SIZE = "text-[16px] md:text-[18px] font-medium leading-[130%]";
 const CARD_TEXT_SIZE = "text-[13px] md:text-[14px] leading-[140%]";
 const CARD_TITLE_CLASS = `${CARD_TITLE_SIZE} text-[#5F2305]`;
-const CARD_TEXT_CLASS = `${CARD_TEXT_SIZE} text-[#B77145]`;
 // Same as the CTAs in the "Share Your Story" pop-up
 const BUTTON_CLASS =
   "w-full bg-[#B77145] hover:opacity-90 text-white text-[14px] md:text-[16px] font-semibold rounded-[40px] h-12 md:h-[70px] flex items-center justify-center leading-[124%] transition cursor-pointer";
@@ -41,42 +42,17 @@ const CheckCircle = () => (
   </span>
 );
 
-const progressText = ({ answered, total }) =>
-  total
-    ? `${answered} of ${total} questions answered`
-    : `${answered} screening ${answered === 1 ? "question" : "questions"} answered`;
-
-// Roadmap that hasn't been finished yet, with a way back into it
-const InProgressRoadmap = ({ entry, onStart }) => {
-  const percent = entry.total
-    ? Math.round((entry.answered / entry.total) * 100)
-    : 0;
-
-  return (
-    <div className={CARD_CLASS}>
-      <div className="flex items-baseline justify-between gap-3">
-        <p className={CARD_TITLE_CLASS}>Roadmap in progress</p>
-        <span className={`${CARD_TEXT_SIZE} text-[#B77145]/70 shrink-0`}>
-          {formatDate(entry.date)}
-        </span>
-      </div>
-
-      <div className="mt-5 h-1.5 rounded-full bg-[#FAF4E8] overflow-hidden">
-        <div
-          className="h-full rounded-full bg-[#B77145]"
-          style={{ width: `${percent}%` }}
-        />
-      </div>
-      <p className={`${CARD_TEXT_CLASS} mt-2.5`}>{progressText(entry)}</p>
-
-      <div className="mt-7 md:mt-9">
-        <button onClick={onStart} className={BUTTON_CLASS}>
-          Start roadmap again
-        </button>
-      </div>
+// Started but not finished: the roadmap page picks up where the user left off
+const PendingRoadmap = ({ onContinue }) => (
+  <div className={CARD_CLASS}>
+    <p className={CARD_TITLE_CLASS}>Roadmap pending</p>
+    <div className="mt-7 md:mt-9">
+      <button onClick={onContinue} className={BUTTON_CLASS}>
+        Continue roadmap
+      </button>
     </div>
-  );
-};
+  </div>
+);
 
 // Most recent finished roadmap
 const CompletedRoadmap = ({ entry }) => (
@@ -94,33 +70,27 @@ const CompletedRoadmap = ({ entry }) => (
 // One row in the "Earlier" list, with softer text than the cards above
 const EarlierRoadmap = ({ entry }) => (
   <li className="flex items-center justify-between gap-3 px-5 md:px-7 py-4">
-    <div className="flex flex-col gap-0.5 min-w-0">
-      <p className={`${CARD_TEXT_SIZE} font-medium text-[#5F2305]/70`}>
-        {entry.isComplete ? "Completed roadmap" : "Unfinished roadmap"}
-      </p>
-      {!entry.isComplete && (
-        <p className={`${CARD_TEXT_SIZE} text-[#B77145]/70`}>
-          {progressText(entry)}
-        </p>
-      )}
-    </div>
+    <p className={`${CARD_TEXT_SIZE} font-medium text-[#5F2305]/70 min-w-0`}>
+      Completed roadmap
+    </p>
     <span className={`${CARD_TEXT_SIZE} text-[#B77145]/70 shrink-0`}>
       {formatDate(entry.date)}
     </span>
   </li>
 );
 
-// The user's roadmap history
+// The user's roadmap history. `timeline` is null while it loads.
 const ProfileHistoryModal = ({ onClose, timeline }) => {
-  // The newest attempt counts as in progress only if nothing was completed
-  // after it; every other attempt goes under "Earlier"
-  const latestComplete = timeline.find((e) => e.isComplete);
-  const inProgress = timeline[0]?.isComplete ? null : timeline[0];
-  const earlier = timeline.filter(
-    (e) => e !== latestComplete && e !== inProgress,
+  // Checked each time the pop-up opens. Unfinished chat history entries are
+  // ignored: they can't be resumed, and may be partial copies of roadmaps
+  // that were finished.
+  const [isPending] = useState(hasPendingRoadmap);
+  const [latestComplete, ...earlier] = (timeline ?? []).filter(
+    (e) => e.isComplete,
   );
 
-  const startRoadmap = () => {
+  // Resumes the pending roadmap if there is one, otherwise starts a new one
+  const openRoadmap = () => {
     window.location.href = `${window.location.origin}${getRoadmapUrl(AI_PAGE_PATH)}`;
   };
 
@@ -152,22 +122,26 @@ const ProfileHistoryModal = ({ onClose, timeline }) => {
         <div className="flex flex-col gap-8 md:gap-10 px-5 md:px-8 pb-6 md:pb-8">
           <section>
             <SectionTitle>Roadmap</SectionTitle>
-            {timeline.length === 0 ? (
+            {!isPending && !timeline ? (
+              <div className={CARD_CLASS}>
+                <p className={`${CARD_TEXT_SIZE} text-[#B77145]/70`}>
+                  Loading your roadmaps...
+                </p>
+              </div>
+            ) : !isPending && !latestComplete ? (
               <div className={CARD_CLASS}>
                 <p className={CARD_TITLE_CLASS}>
-                  You haven't started a roadmap yet
+                  You haven't completed a roadmap yet
                 </p>
                 <div className="mt-7 md:mt-9">
-                  <button onClick={startRoadmap} className={BUTTON_CLASS}>
+                  <button onClick={openRoadmap} className={BUTTON_CLASS}>
                     Start my roadmap
                   </button>
                 </div>
               </div>
             ) : (
               <div className="flex flex-col gap-3">
-                {inProgress && (
-                  <InProgressRoadmap entry={inProgress} onStart={startRoadmap} />
-                )}
+                {isPending && <PendingRoadmap onContinue={openRoadmap} />}
                 {latestComplete && <CompletedRoadmap entry={latestComplete} />}
               </div>
             )}

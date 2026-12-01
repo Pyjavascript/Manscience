@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 
 const MENU_TRANSITION = { duration: 0.18, ease: [0.22, 1, 0.36, 1] };
@@ -46,20 +47,33 @@ const CheckIcon = () => (
 // Next ancestor, stepping out of a shadow root (Webflow) to its host
 const parentOf = (node) => node.parentElement ?? node.getRootNode().host ?? null;
 
-// Scrolls the containers around `field` just enough that `menu` sits inside
-// the visible area (the visual viewport, which excludes the phone keyboard),
-// without pushing the field itself off the top
+const isScrollArea = (node) =>
+  node !== document.documentElement &&
+  /(auto|scroll|overlay)/.test(getComputedStyle(node).overflowY);
+
+// Scrolls the containers around `field` just enough that `menu` (which
+// includes the margin below it) sits inside the visible area, without
+// pushing the field itself off the top. The visible area is the visual
+// viewport (which excludes the phone keyboard) minus whatever the scroll
+// areas around the field cut off, such as the space taken by buttons pinned
+// below them.
 const revealInView = (field, menu) => {
   if (!field || !menu) return;
   const MARGIN = 12;
   const vv = window.visualViewport;
-  const viewTop = vv ? vv.offsetTop : 0;
-  const viewBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+  let viewTop = vv ? vv.offsetTop : 0;
+  let viewBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+  for (let node = parentOf(field); node; node = parentOf(node)) {
+    if (!isScrollArea(node)) continue;
+    const area = node.getBoundingClientRect();
+    viewTop = Math.max(viewTop, area.top);
+    viewBottom = Math.min(viewBottom, area.bottom);
+  }
   const fieldTop = field.getBoundingClientRect().top;
   const menuBottom = menu.getBoundingClientRect().bottom;
 
   let remaining = Math.min(
-    menuBottom + MARGIN - viewBottom,
+    menuBottom - viewBottom,
     fieldTop - MARGIN - viewTop,
   );
   if (remaining <= 0) return;
@@ -67,8 +81,7 @@ const revealInView = (field, menu) => {
   // Inner scroll areas first, then the page
   for (let node = parentOf(field); node && remaining > 0; node = parentOf(node)) {
     const isPage = node === document.documentElement;
-    if (!isPage && !/(auto|scroll|overlay)/.test(getComputedStyle(node).overflowY))
-      continue;
+    if (!isPage && !isScrollArea(node)) continue;
     const room = node.scrollHeight - node.clientHeight - node.scrollTop;
     const step = Math.min(remaining, room);
     if (step <= 0) continue;
@@ -78,6 +91,47 @@ const revealInView = (field, menu) => {
   }
 };
 
+// Puts a floating `menu` right below `field`, inside `overlay`. If
+// `maxRows` options don't fit above the bottom of the screen, the list gets
+// shorter, always by whole options.
+// Uses the page height, which the on-screen keyboard doesn't change.
+const placeBelow = (field, menu, list, overlay, maxRows) => {
+  const box = field.getBoundingClientRect();
+  const origin = overlay.getBoundingClientRect();
+  menu.style.top = `${box.bottom - origin.top}px`;
+  menu.style.left = `${box.left - origin.left}px`;
+  menu.style.width = `${box.width}px`;
+
+  // Options have 2px between them. The menu also needs 6px above it, 12px of
+  // padding and 6px below it
+  const row = list.firstElementChild.offsetHeight + 2;
+  const space = document.documentElement.clientHeight - box.bottom - 24;
+  const rows = Math.max(1, Math.min(maxRows, Math.floor((space + 2) / row)));
+  list.style.maxHeight = `${rows * row - 2}px`;
+};
+
+// Tablets: when the on-screen keyboard covers a floating `menu`, scrolls
+// its field up just enough to show it. `spacer` sits below the field and
+// gives the scroll area the extra room. Does nothing without a keyboard.
+const liftAboveKeyboard = (field, menu, spacer) => {
+  const MARGIN = 12;
+  const vv = window.visualViewport;
+  if (!vv || document.documentElement.clientHeight - vv.height < 100) return;
+  let area = parentOf(field);
+  while (area && !isScrollArea(area)) area = parentOf(area);
+  if (!area) return;
+
+  const areaBox = area.getBoundingClientRect();
+  const box = field.getBoundingClientRect();
+  const lift = Math.min(
+    menu.getBoundingClientRect().bottom + MARGIN - (vv.offsetTop + vv.height),
+    box.top - MARGIN - Math.max(vv.offsetTop, areaBox.top),
+  );
+  if (lift <= 0) return;
+  spacer.style.height = `${areaBox.bottom - box.bottom + lift}px`;
+  area.scrollBy({ top: lift, behavior: "smooth" });
+};
+
 // Custom select: a field-style trigger that opens a rounded menu of options.
 // Works with mouse, touch and keyboard (arrows, Enter/Space, Escape, Tab,
 // and typing letters to jump to a matching option).
@@ -85,6 +139,10 @@ const revealInView = (field, menu) => {
 // cut off with an ellipsis) so it never runs off the screen.
 // searchable turns the field into a text box: what you type shows in the
 // field and filters the list.
+// overlay is an element (position: relative) around the field's scroll area.
+// On laptops and tablets the menu is drawn on top of it, covering buttons
+// pinned below the scroll area instead of scrolling to make room. On phones
+// the menu still scrolls into view, above the keyboard.
 const SelectDropdown = ({
   value,
   onChange,
@@ -94,6 +152,7 @@ const SelectDropdown = ({
   matchTriggerWidth = false,
   searchable = false,
   shortList = false,
+  overlay = null,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [activeIdx, setActiveIdx] = useState(-1);
@@ -101,10 +160,18 @@ const SelectDropdown = ({
   const [query, setQuery] = useState(null);
   const rootRef = useRef(null);
   const menuRef = useRef(null);
+  const spacerRef = useRef(null);
   const triggerRef = useRef(null);
   const listRef = useRef(null);
   const typeahead = useRef({ text: "", timer: null });
   const listId = useId();
+  // A mouse, or a tablet-sized screen (the height rules out phones held
+  // sideways)
+  const floats =
+    !!overlay &&
+    window.matchMedia(
+      "(pointer: fine), (min-width: 768px) and (min-height: 500px)",
+    ).matches;
 
   // Options matching the typed text, those starting with it first
   const search = query?.trim().toLowerCase();
@@ -131,10 +198,56 @@ const SelectDropdown = ({
       list.scrollTop = bottom - list.clientHeight;
   }, [isOpen, activeIdx]);
 
+  // Keeps a floating menu attached to its field. The page only moves if the
+  // field itself was partly hidden, or the keyboard covers the menu (checked
+  // again while the keyboard slides up). Listens on the root node because scroll
+  // events don't leave Webflow's shadow root.
+  useLayoutEffect(() => {
+    if (!isOpen || !floats) return;
+    const field = rootRef.current;
+    const place = () => {
+      if (!menuRef.current || !listRef.current) return;
+      placeBelow(
+        field,
+        menuRef.current,
+        listRef.current,
+        overlay,
+        shortList ? 3 : 6,
+      );
+    };
+    const lift = () => {
+      if (!menuRef.current || !listRef.current || !spacerRef.current) return;
+      // Measure at full height: there's room for it once the field moves up
+      listRef.current.style.maxHeight = "";
+      liftAboveKeyboard(field, menuRef.current, spacerRef.current);
+      place();
+    };
+    let timer;
+    const liftSoon = () => {
+      clearTimeout(timer);
+      timer = setTimeout(lift, 120);
+    };
+    field.scrollIntoView({ block: "nearest" });
+    place();
+    lift();
+    const root = field.getRootNode();
+    const vv = window.visualViewport;
+    root.addEventListener("scroll", place, true);
+    window.addEventListener("resize", place);
+    vv?.addEventListener("resize", liftSoon);
+    return () => {
+      clearTimeout(timer);
+      vv?.removeEventListener("resize", liftSoon);
+      root.removeEventListener("scroll", place, true);
+      window.removeEventListener("resize", place);
+    };
+  }, [isOpen, floats, overlay, shortList]);
+
   // On open, scroll so the field and its menu are fully visible — above
   // the phone keyboard too. Re-checks while the keyboard slides up.
+  // A floating menu doesn't need it.
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || floats) return;
     let timer;
     const reveal = () => revealInView(rootRef.current, menuRef.current);
     const revealSoon = () => {
@@ -149,7 +262,7 @@ const SelectDropdown = ({
       clearTimeout(timer);
       vv?.removeEventListener("resize", revealSoon);
     };
-  }, [isOpen]);
+  }, [isOpen, floats]);
 
   useEffect(() => () => clearTimeout(typeahead.current.timer), []);
 
@@ -177,11 +290,14 @@ const SelectDropdown = ({
   // Re-subscribes each render so close() sees the latest typed text.
   // composedPath() because inside Webflow's shadow root e.target is
   // retargeted to the component's host, so every touch (even scrolling
-  // the list) would otherwise count as "outside".
+  // the list) would otherwise count as "outside". A floating menu isn't
+  // inside the field's element, so it's checked too.
   useEffect(() => {
     if (!isOpen) return;
     const handlePointerDown = (e) => {
-      if (!e.composedPath().includes(rootRef.current)) close();
+      const path = e.composedPath();
+      if (!path.includes(rootRef.current) && !path.includes(menuRef.current))
+        close();
     };
     document.addEventListener("pointerdown", handlePointerDown);
     return () => document.removeEventListener("pointerdown", handlePointerDown);
@@ -285,6 +401,91 @@ const SelectDropdown = ({
     }
   };
 
+  const menu = (
+    <AnimatePresence>
+      {isOpen && (
+        // Positions the menu. Doesn't animate, so it can be measured as soon
+        // as it opens. Its padding is the gap to the field and, below the
+        // menu, room for the shadow when scrolled to the end; clicks pass
+        // through it.
+        <div
+          key="menu"
+          ref={menuRef}
+          className={`absolute z-20 pt-1.5 pointer-events-none ${
+            floats
+              ? ""
+              : `left-0 top-full pb-3 ${matchTriggerWidth ? "w-full" : "min-w-full w-max"}`
+          }`}
+        >
+          {/* The white rounded card stays fixed; only the list inside
+              scrolls, so the padding and round corners never scroll away.
+              No shadow on phones when there are buttons pinned below: the
+              scroll area would cut it off in a hard line above them */}
+          <motion.div
+            initial={{ opacity: 0, transform: "translateY(-6px)" }}
+            animate={{ opacity: 1, transform: "translateY(0px)" }}
+            exit={{ opacity: 0, transform: "translateY(-6px)" }}
+            transition={MENU_TRANSITION}
+            className={`p-1.5 bg-white rounded-[20px] rounded-b-[24px] overflow-hidden pointer-events-auto ${
+              overlay && !floats
+                ? ""
+                : "shadow-[0_12px_32px_rgba(104,39,11,0.18)]"
+            }`}
+          >
+            {/* Max height fits exactly 6 whole options (3 with shortList),
+                so none is cut off */}
+            <ul
+              ref={listRef}
+              id={listId}
+              role="listbox"
+              aria-label={placeholder}
+              className={`relative ${
+                shortList
+                  ? "max-h-[124px] md:max-h-[136px]"
+                  : "max-h-[250px] md:max-h-[274px]"
+              } overflow-y-auto overscroll-contain rounded-[14px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden flex flex-col gap-0.5`}
+            >
+              {shownOptions.length === 0 && (
+                <li className="shrink-0 flex items-center px-3.5 h-10 md:h-11 text-[14px] font-semibold text-[#B77145]/70">
+                  No matches
+                </li>
+              )}
+              {shownOptions.map((opt, idx) => {
+                const isSelected = opt === value;
+                const isActive = idx === activeIdx;
+                return (
+                  <li
+                    key={opt}
+                    id={`${listId}-${idx}`}
+                    role="option"
+                    aria-selected={isSelected}
+                    onMouseEnter={() => setActiveIdx(idx)}
+                    onClick={() => choose(opt)}
+                    className={`shrink-0 flex items-center justify-between gap-2 px-3.5 h-10 md:h-11 rounded-[14px] text-[14px] font-semibold cursor-pointer transition-colors duration-150 ${
+                      isSelected
+                        ? "bg-[#FAF4E8] text-[#68270B]"
+                        : isActive
+                          ? "bg-[#FAF4E8]/60 text-[#68270B]"
+                          : "text-[#B77145]"
+                    }`}
+                  >
+                    <span
+                      className={`whitespace-nowrap ${matchTriggerWidth ? "truncate" : ""}`}
+                      title={matchTriggerWidth ? opt : undefined}
+                    >
+                      {opt}
+                    </span>
+                    {isSelected && <CheckIcon />}
+                  </li>
+                );
+              })}
+            </ul>
+          </motion.div>
+        </div>
+      )}
+    </AnimatePresence>
+  );
+
   return (
     <div ref={rootRef} className="relative w-full">
       {searchable ? (
@@ -357,71 +558,14 @@ const SelectDropdown = ({
       </button>
       )}
 
-      <AnimatePresence>
-        {isOpen && (
-          // The white rounded card stays fixed; only the list inside scrolls,
-          // so the padding and round corners never scroll away
-          <motion.div
-            ref={menuRef}
-            initial={{ opacity: 0, transform: "translateY(-6px)" }}
-            animate={{ opacity: 1, transform: "translateY(0px)" }}
-            exit={{ opacity: 0, transform: "translateY(-6px)" }}
-            transition={MENU_TRANSITION}
-            className={`absolute left-0 top-full mt-1.5 z-20 p-1.5 bg-white rounded-[20px] rounded-b-[24px] shadow-[0_12px_32px_rgba(104,39,11,0.18)] overflow-hidden ${
-              matchTriggerWidth ? "w-full" : "min-w-full w-max"
-            }`}
-          >
-          {/* Max height fits exactly 6 whole options (3 with shortList),
-              so none is cut off */}
-          <ul
-            ref={listRef}
-            id={listId}
-            role="listbox"
-            aria-label={placeholder}
-            className={`relative ${
-              shortList
-                ? "max-h-[124px] md:max-h-[136px]"
-                : "max-h-[250px] md:max-h-[274px]"
-            } overflow-y-auto overscroll-contain rounded-[14px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden flex flex-col gap-0.5`}
-          >
-            {shownOptions.length === 0 && (
-              <li className="shrink-0 flex items-center px-3.5 h-10 md:h-11 text-[14px] font-semibold text-[#B77145]/70">
-                No matches
-              </li>
-            )}
-            {shownOptions.map((opt, idx) => {
-              const isSelected = opt === value;
-              const isActive = idx === activeIdx;
-              return (
-                <li
-                  key={opt}
-                  id={`${listId}-${idx}`}
-                  role="option"
-                  aria-selected={isSelected}
-                  onMouseEnter={() => setActiveIdx(idx)}
-                  onClick={() => choose(opt)}
-                  className={`shrink-0 flex items-center justify-between gap-2 px-3.5 h-10 md:h-11 rounded-[14px] text-[14px] font-semibold cursor-pointer transition-colors duration-150 ${
-                    isSelected
-                      ? "bg-[#FAF4E8] text-[#68270B]"
-                      : isActive
-                        ? "bg-[#FAF4E8]/60 text-[#68270B]"
-                        : "text-[#B77145]"
-                  }`}
-                >
-                  <span
-                    className={`whitespace-nowrap ${matchTriggerWidth ? "truncate" : ""}`}
-                    title={matchTriggerWidth ? opt : undefined}
-                  >
-                    {opt}
-                  </span>
-                  {isSelected && <CheckIcon />}
-                </li>
-              );
-            })}
-          </ul>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {floats ? createPortal(menu, overlay) : menu}
+      {floats && isOpen && (
+        <div
+          ref={spacerRef}
+          aria-hidden="true"
+          className="absolute top-full inset-x-0 pointer-events-none"
+        />
+      )}
     </div>
   );
 };

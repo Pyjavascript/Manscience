@@ -8,6 +8,7 @@ import {
   FaBlog,
   FaUsers,
   FaEye,
+  FaEyeSlash,
   FaSync,
   FaBrain,
   FaBookMedical,
@@ -76,15 +77,19 @@ import {
   deleteCmsItem,
   deleteCmsItems,
   describeBulkDelete,
+  describeUnpublish,
   fetchCmsItems,
+  fetchCmsItemsWithLiveStatus,
   fetchCmsSchema,
   publishCmsItems,
   saveCmsItem,
+  unpublishCmsItems,
 } from "../components/cms/cmsApi";
 import {
   fieldsFromSchema,
   hasUnpublishedChanges,
   isFieldEdited,
+  isItemLive,
   referenceCollections,
   toFormState,
   uniqueSlug,
@@ -803,6 +808,7 @@ const Dashboard = () => {
   const [blogsList, setBlogsList] = useState([]);
   const [blogsLoading, setBlogsLoading] = useState(false);
   const [blogSaving, setBlogSaving] = useState(false);
+  const [blogsUnpublishing, setBlogsUnpublishing] = useState(false);
   const [selectedBlogDetail, setSelectedBlogDetail] = useState(null);
   const [blogForm, setBlogForm] = useState({});
   const [isBlogFormOpen, setIsBlogFormOpen] = useState(false);
@@ -821,7 +827,7 @@ const Dashboard = () => {
   const fetchBlogsFromCms = async () => {
     try {
       setBlogsLoading(true);
-      const data = await fetchCmsItems(BLOG_COLLECTION_ID);
+      const data = await fetchCmsItemsWithLiveStatus(BLOG_COLLECTION_ID);
       setBlogsList(data?.items || []);
     } catch (err) {
       console.error("Error loading blogs:", err);
@@ -838,7 +844,7 @@ const Dashboard = () => {
       const styleCollectionId = refs["cta-image"] || BLOG_STYLE_COLLECTION_ID;
       const [filterSchema, filterData, styleData] = await Promise.all([
         fetchCmsSchema(filterCollectionId),
-        fetchCmsItems(filterCollectionId),
+        fetchCmsItemsWithLiveStatus(filterCollectionId),
         fetchCmsItems(styleCollectionId),
       ]);
       setBlogFilterCollectionId(filterCollectionId);
@@ -910,7 +916,7 @@ const Dashboard = () => {
       alert("Blog published to the live website.");
       setSelectedBlogDetail((prev) =>
         prev?.id === item.id
-          ? { ...prev, lastPublished: new Date().toISOString() }
+          ? { ...prev, lastPublished: new Date().toISOString(), isLive: true, isDraft: false }
           : prev,
       );
       fetchBlogsFromCms();
@@ -921,7 +927,47 @@ const Dashboard = () => {
     }
   };
 
+  // Takes blogs off the live site but keeps them as drafts. Returns false if cancelled.
+  const unpublishBlogs = async (blogs) => {
+    const noun = blogs.length === 1 ? "blog" : "blogs";
+    const target =
+      blogs.length === 1
+        ? `"${String(blogs[0].fieldData?.name ?? "").trim() || "Untitled"}"`
+        : `${blogs.length} blogs`;
+    if (
+      blogs.length === 0 ||
+      !window.confirm(
+        `Unpublish ${target} from the website?\n\nNothing is deleted, and you can publish again at any time.`,
+      )
+    )
+      return false;
+
+    try {
+      setBlogsUnpublishing(true);
+      const result = await unpublishCmsItems(
+        BLOG_COLLECTION_ID,
+        blogs.map((blog) => blog.id),
+      );
+      alert(describeUnpublish(result, noun));
+      fetchBlogsFromCms();
+      return true;
+    } finally {
+      setBlogsUnpublishing(false);
+    }
+  };
+
   const handleSaveBlog = async () => {
+    // Publish on save is on by default, so don't put an unpublished blog back live by accident
+    if (
+      editingBlog &&
+      publishOnSave &&
+      !isItemLive(editingBlog) &&
+      !window.confirm(
+        'This blog is not on the live website. Saving now will publish it.\n\nTo keep it unpublished, press Cancel and turn off "Publish to website on save".',
+      )
+    )
+      return;
+
     // The card's gradient follows its style, so save it whenever the style is set or changed
     const styleChanged =
       !editingBlog ||
@@ -1564,6 +1610,14 @@ const Dashboard = () => {
   const therapySelection = useSelection(therapiesList.map((t) => t.id));
   const conditionSelection = useSelection(conditionsList.map((c) => c.id));
   const blogSelection = useSelection(visibleBlogs.map((b) => b.id));
+
+  const selectedLiveBlogs = visibleBlogs.filter(
+    (blog) => blogSelection.isSelected(blog.id) && isItemLive(blog),
+  );
+
+  const handleBulkUnpublishBlogs = async () => {
+    if (await unpublishBlogs(selectedLiveBlogs)) blogSelection.stop();
+  };
 
   const confirmBulkDelete = (count, noun, extra = "") =>
     window.confirm(
@@ -3067,7 +3121,7 @@ const Dashboard = () => {
                 <div className="flex flex-wrap items-center gap-4">
                   <SelectModeButton
                     selection={blogSelection}
-                    disabled={bulkDeleting === "blogs"}
+                    disabled={bulkDeleting === "blogs" || blogsUnpublishing}
                   />
                   <input
                     type="search"
@@ -3107,6 +3161,9 @@ const Dashboard = () => {
                     noun={blogSelection.count === 1 ? "blog" : "blogs"}
                     onDelete={handleBulkDeleteBlogs}
                     busy={bulkDeleting === "blogs"}
+                    onUnpublish={handleBulkUnpublishBlogs}
+                    unpublishCount={selectedLiveBlogs.length}
+                    unpublishing={blogsUnpublishing}
                     className="m-4"
                   />
                   {/* Fixed layout: the Blog column takes the leftover width so the table never scrolls sideways */}
@@ -3127,7 +3184,7 @@ const Dashboard = () => {
                         <th className="py-4 px-3 w-40">Filter</th>
                         <th className="py-4 px-3 w-44">Author & Date</th>
                         <th className="py-4 px-2 w-32 text-center">Status</th>
-                        <th className="py-4 pl-2 pr-6 w-36 text-center">Actions</th>
+                        <th className="py-4 pl-2 pr-6 w-48 text-center">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100 text-sm">
@@ -3141,6 +3198,7 @@ const Dashboard = () => {
                         const tag = data["filter-tag"];
                         const filterItem = blogFilters.find((f) => f.id === tag);
                         const style = blogStyleLabels.get(data["cta-image"]);
+                        const live = isItemLive(blog);
                         const unpublished = hasUnpublishedChanges(blog);
                         return (
                           <tr
@@ -3226,14 +3284,10 @@ const Dashboard = () => {
                             </td>
                             <td className="py-4 px-2 text-center whitespace-nowrap">
                               <span
-                                className={`inline-block px-2.5 py-1 border font-medium rounded-full text-xs ${unpublished ? "text-amber-700 bg-amber-50 border-amber-200" : "text-green-700 bg-green-50 border-green-200"}`}
-                                title={unpublished && blog.lastPublished ? "Unpublished changes" : undefined}
+                                className={`inline-block px-2.5 py-1 border font-medium rounded-full text-xs ${!live || unpublished ? "text-amber-700 bg-amber-50 border-amber-200" : "text-green-700 bg-green-50 border-green-200"}`}
+                                title={live && unpublished ? "Live, but the latest changes aren't published yet" : undefined}
                               >
-                                {!blog.lastPublished
-                                  ? "Not published"
-                                  : unpublished
-                                    ? "Unpublished"
-                                    : "Live"}
+                                {!live ? "Not published" : unpublished ? "Live · edited" : "Live"}
                               </span>
                             </td>
                             <td className="py-4 pl-2 pr-6 text-center">
@@ -3262,6 +3316,16 @@ const Dashboard = () => {
                                   >
                                     <FaGlobe size={14} />
                                   </a>
+                                )}
+                                {live && (
+                                  <button
+                                    onClick={() => unpublishBlogs([blog])}
+                                    disabled={blogsUnpublishing || bulkDeleting === "blogs"}
+                                    className="p-1.5 text-amber-600 hover:bg-amber-50 border border-transparent hover:border-gray-200 rounded-xl transition inline-flex items-center disabled:opacity-40"
+                                    title="Unpublish Blog"
+                                  >
+                                    <FaEyeSlash size={14} />
+                                  </button>
                                 )}
                                 <button
                                   onClick={() => handleDeleteBlog(blog)}
