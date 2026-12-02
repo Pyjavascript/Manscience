@@ -42,7 +42,7 @@ const fadeUp = {
 
 const PlanOption = ({ plan, isSelected, isActive, onSelect }) => (
   <label
-    className={`relative flex items-center gap-[14px] lg:gap-[18px] min-h-[60px] lg:min-h-[88px] px-[14px] md:px-[18px] lg:px-[20px] py-[10px] lg:py-[14px] rounded-[24px] lg:rounded-[30px] border cursor-pointer transition-colors duration-200 ${
+    className={`relative flex items-center gap-[14px] lg:gap-[18px] min-h-[65px] lg:min-h-[88px] px-[14px] md:px-[18px] lg:px-[20px] py-[10px] lg:py-[14px] rounded-[24px] lg:rounded-[30px] border cursor-pointer transition-colors duration-200 ${
       isSelected
         ? "bg-white border-white"
         : "bg-[#FAF4E8] border-[#E8D3C1] hover:bg-[#FDF9F2]"
@@ -95,7 +95,7 @@ const PlanOption = ({ plan, isSelected, isActive, onSelect }) => (
 
 const OneStepCard = ({ className }) => (
   <div
-    className={`relative overflow-hidden rounded-[22px] md:rounded-[28px] lg:rounded-[32px] bg-[#C99572] ${className}`}
+    className={`relative overflow-hidden rounded-[24px] md:rounded-[30px] lg:rounded-[32px] bg-[#C99572] ${className}`}
   >
     <img
       src={PLANS_IMAGE_URL}
@@ -211,7 +211,7 @@ const RoadmapPlans = () => {
                 <div
                   role="radiogroup"
                   aria-label="Choose a plan"
-                  className="flex flex-col gap-[10px] lg:gap-[8px]"
+                  className="flex flex-col gap-[5px] lg:gap-[8px]"
                 >
                   {PLANS.map((plan) => (
                     <PlanOption

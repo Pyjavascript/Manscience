@@ -12,7 +12,7 @@ const StepNav = ({
   nextLabel = "Next",
   nextDisabled = false,
 }) => (
-  <footer className="shrink-0 w-full max-w-[452px] mx-auto px-[16px] pt-[16px] flex items-center justify-between">
+  <footer className="shrink-0 w-full max-w-[452px] mx-auto px-[32px] pt-[16px] flex items-center justify-between">
     <button
       type="button"
       onClick={onBack}

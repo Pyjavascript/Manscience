@@ -13,6 +13,7 @@ import inparrowbrown from "../assets/Ai/inparrowbrown.svg";
 import {
   ROADMAP_RESULTS_TABLE,
   buildRoadmapTimeline,
+  getAuthUrl,
   getRoadmapUrl,
 } from "../components/ManasiAi/helpers";
 import {
@@ -95,7 +96,11 @@ export default function Profile() {
       data: { user },
     } = await supabase.auth.getUser();
 
-    if (!user) return;
+    // Not signed in: log in first, then come straight back to the profile
+    if (!user) {
+      window.location.replace(`${window.location.origin}${getAuthUrl()}`);
+      return;
+    }
     setUser(user);
     // Attach roadmaps saved under this account's email first, so one that
     // was just finished is included

@@ -568,7 +568,7 @@ const ManasiRoadmap = () => {
               src={Logo}
               width={259}
               height={69}
-              className="w-[146px] md:w-[170px] lg:w-[190px] xl:w-[259px] short-landscape:w-[146px] h-auto"
+              className="w-[146px] md:w-[150px] lg:w-[150px] xl:w-[230px] short-landscape:w-[146px] h-auto"
               alt="Manascience"
             />
           </a>

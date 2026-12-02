@@ -34,7 +34,7 @@ const ThankYouCard = ({ onContinue }) => (
       <button
         type="button"
         onClick={onContinue}
-        className="shrink-0 mt-[22px] md:mt-[36px] h-[50px] md:h-[65px] px-[22px] md:px-[28px] flex items-center justify-center rounded-full bg-white text-[#B77145] text-[13px] md:text-[16px] font-medium tracking-[-0.02em] whitespace-nowrap cursor-pointer transition-[background-color,color,transform] duration-200 hover:bg-[#68270B] hover:text-white active:scale-[0.98]"
+        className="shrink-0 mt-[22px] md:mt-[36px] h-[60px] md:h-[60px] px-[22px] md:px-[28px] flex items-center justify-center rounded-full bg-white text-[#B77145] text-[13px] md:text-[16px] font-medium tracking-[-0.02em] whitespace-nowrap cursor-pointer transition-[background-color,color,transform] duration-200 hover:bg-[#68270B] hover:text-white active:scale-[0.98]"
       >
         Unlock Full Roadmap
       </button>

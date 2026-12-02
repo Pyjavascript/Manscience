@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { FiClock, FiPlay, FiX } from "react-icons/fi";
 import ai from "../assets/Ai/ai.svg";
-import Logo from "../assets/Ai/Logo.svg";
+import Logo from "../assets/Ai/LogoPill.svg";
 
 import { supabase } from "../supabase";
 import { ROADMAP_TRIGGER_PHRASES } from "../components/ManasiAi/constants";
@@ -13,6 +13,7 @@ import {
   withActiveCta,
   getRoadmapUrl,
   getAuthUrl,
+  AI_PAGE_PATH,
   resolveAiReturnPath,
   historyToMessages,
 } from "../components/ManasiAi/helpers";
@@ -80,7 +81,8 @@ const ManasiAi = () => {
   // Track the logged-in user. onAuthStateChange fires straight away with
   // the stored session (no network call, so a slow or failed request can't
   // log the user out), then again on sign-in, sign-out or token refresh.
-  // Signed-out users are sent to log in and brought back to this URL.
+  // Signed-out users are sent to log in and always brought back to the
+  // plain AI page (no query string, so it matches the auth redirect allow-list).
   useEffect(() => {
     let lastUserId;
     const {
@@ -88,7 +90,7 @@ const ManasiAi = () => {
     } = supabase.auth.onAuthStateChange((_event, session) => {
       const uid = session?.user?.id ?? null;
       if (!uid) {
-        window.location.replace(`${window.location.origin}${getAuthUrl()}`);
+        window.location.replace(`${window.location.origin}${getAuthUrl(AI_PAGE_PATH)}`);
         return;
       }
       setAuthLoading(false);
@@ -326,7 +328,9 @@ const ManasiAi = () => {
             >
               <img
                 src={Logo}
-                className="w-[140px] min-[390px]:w-[160px] md:w-[204px] max-w-none"
+                width={259}
+                height={69}
+                className="w-[146px] md:w-[150px] lg:w-[150px] xl:w-[230px] short-landscape:w-[146px] h-auto"
                 alt="Manascience"
               />
             </a>

@@ -268,8 +268,8 @@ const DomainScoring = ({ scoringState, onRatingSelect, scrollRef }) => {
                 onClick={() => onRatingSelect(num)}
                 className={`flex-1 min-w-0 max-w-[60px] aspect-square rounded-[24px] flex items-center justify-center font-semibold text-[17px] transition-[background-color,color,transform] duration-150 cursor-pointer ${
                   isSelected
-                    ? "bg-[#68270B] text-white scale-105"
-                    : "bg-white text-[#68270B] hover:bg-white/90"
+                    ? "bg-[#68270B] text-[#FAF4E8] scale-105"
+                    : "bg-[#FAF4E8] text-[#68270B] hover:bg-[#FAF4E8]/90"
                 }`}
               >
                 {num}

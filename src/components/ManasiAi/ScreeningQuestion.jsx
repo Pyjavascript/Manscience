@@ -114,7 +114,7 @@ const ScreeningQuestion = ({
       </div>
 
       {/* Same position and size as the DemographicsQuestionnaire footer */}
-      <footer className="shrink-0 w-full max-w-[452px] mx-auto px-[16px] pt-[16px] flex items-center justify-between">
+      <footer className="shrink-0 w-full max-w-[452px] mx-auto px-[32px] pt-[16px] flex items-center justify-between">
         {/* Hidden, not removed, when there's nowhere to go back to, so
             Next stays on the right */}
         <button
