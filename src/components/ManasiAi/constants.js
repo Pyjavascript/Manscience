@@ -14,8 +14,9 @@ export const DEFAULT_COUNTRY = "India";
 // Backend limit for the thumbs-down text (FEEDBACK_MAX_SUGGESTION_CHARS)
 export const FEEDBACK_MAX_CHARS = 1000;
 
-export const BRAIN_IMAGE_URL =
-  "https://res.cloudinary.com/dspwbbjyt/image/upload/v1785586774/brainImg_obpn0v.svg";
+// Picture on the "Roadmap Completed!" screen
+export const ROADMAP_COMPLETE_IMAGE_URL =
+  "https://res.cloudinary.com/dspwbbjyt/image/upload/v1796130393/Group_1261155399_phnshs.png";
 
 // Pictures on the roadmap's gender cards
 export const MALE_IMAGE_URL =

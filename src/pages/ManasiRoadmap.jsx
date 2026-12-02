@@ -1,14 +1,14 @@
 import { useState, useRef, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import Logo from "../assets/Ai/Logo.svg";
+import Logo from "../assets/Ai/LogoPill.svg";
 
 import { supabase } from "../supabase";
 import {
-  BRAIN_IMAGE_URL,
   FEMALE_IMAGE_URL,
   MALE_IMAGE_URL,
   QUESTIONNAIRE,
+  ROADMAP_COMPLETE_IMAGE_URL,
 } from "../components/ManasiAi/constants";
 import {
   classifyScreening,
@@ -41,7 +41,7 @@ import EmailOtpVerification from "../components/ManasiAi/EmailOtpVerification";
 import ThankYouCard from "../components/ManasiAi/ThankYouCard";
 import PlanPreview from "../components/ManasiAi/PlanPreview";
 import RoadmapPlans from "../components/ManasiAi/RoadmapPlans";
-import { PLANS } from "../components/ManasiAi/plans";
+import { PLANS_IMAGE_URL, PLANS_LOGO_URL } from "../components/ManasiAi/plans";
 import PageBackground from "../components/ManasiAi/PageBackground";
 
 // How long the picked answer stays highlighted before moving on
@@ -263,17 +263,20 @@ const ManasiRoadmap = () => {
   const pastScreening = savedPhase !== "screening";
   useEffect(() => {
     if (!pastScreening) return;
-    for (const url of [BRAIN_IMAGE_URL, MALE_IMAGE_URL, FEMALE_IMAGE_URL]) {
+    for (const url of [
+      ROADMAP_COMPLETE_IMAGE_URL,
+      MALE_IMAGE_URL,
+      FEMALE_IMAGE_URL,
+    ]) {
       new Image().src = url;
     }
   }, [pastScreening]);
 
-  // Same for the subscription cards, once they're the next screen. Also
-  // keeps the pictures from flashing in when moving between cards.
+  // Same for the subscription card picture, once it's the next screen.
   const nearPlans = phase === "plan" || phase === "subscribe";
   useEffect(() => {
     if (!nearPlans) return;
-    for (const { image } of PLANS) new Image().src = image;
+    for (const url of [PLANS_IMAGE_URL, PLANS_LOGO_URL]) new Image().src = url;
   }, [nearPlans]);
 
   // ---------- Screening ----------
@@ -305,19 +308,6 @@ const ManasiRoadmap = () => {
         selectedOption: prev.screeningAnswers[prevStep] ?? null,
         screeningAnswers: prev.screeningAnswers.slice(0, prevStep),
         screeningStep: prevStep,
-      };
-    });
-
-  // From "Screening done" back to the last screening question
-  const handleIntroBack = () =>
-    updateSession((prev) => {
-      const lastStep = QUESTIONNAIRE.length - 1;
-      return {
-        selectedOption: prev.screeningAnswers[lastStep] ?? null,
-        screeningAnswers: prev.screeningAnswers.slice(0, lastStep),
-        screeningStep: lastStep,
-        scoring: EMPTY_SCORING,
-        phase: "screening",
       };
     });
 
@@ -501,7 +491,6 @@ const ManasiRoadmap = () => {
       return (
         <ScreeningComplete
           onBegin={() => updateSession({ phase: "scoring" })}
-          onBack={handleIntroBack}
         />
       );
     }
@@ -575,7 +564,13 @@ const ManasiRoadmap = () => {
             aria-label="Go to Manascience home"
             className="inline-block"
           >
-            <img src={Logo} className="w-28.75 md:w-42 lg:w-51" alt="Manascience" />
+            <img
+              src={Logo}
+              width={259}
+              height={69}
+              className="w-[146px] md:w-[170px] lg:w-[190px] xl:w-[259px] short-landscape:w-[146px] h-auto"
+              alt="Manascience"
+            />
           </a>
         </div>
 

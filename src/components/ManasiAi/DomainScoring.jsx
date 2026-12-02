@@ -6,9 +6,14 @@ import { getQuestionWindowStart } from "./helpers";
 // Card sizes are plain pixels worked out in JS, never rem, so the cards, the
 // list window and the slide distance always match whatever the page's root
 // font size is. Cards are 84px tall on mobile, where the text wraps more, and
-// 80px from md up, 10px apart; short screens show fewer rows.
-const CARD_GAP = 10;
+// 80px from md up. They sit 14px apart, closing up to 10px when height is
+// tight; short screens show fewer rows. Mobile still shows at least 3, with
+// cards shrinking to 68px (3 lines of text) if that's what it takes.
+const MIN_CARD_GAP = 10;
+const MAX_CARD_GAP = 14;
 const CARD_HEIGHT = 84;
+const MIN_CARD_HEIGHT = 68;
+const MIN_MOBILE_ROWS = 3;
 const MD_CARD_HEIGHT = 80;
 const MD_QUERY = "(min-width: 768px)";
 const MAX_VISIBLE_ROWS = 4;
@@ -19,8 +24,9 @@ const SLIDE_TRANSITION = { duration: 0.45, ease: [0.22, 1, 0.36, 1] };
 const px = (value) => parseFloat(value) || 0;
 
 // How many question rows fit once the header, the rating buttons and the
-// gaps between them are taken out of the screen height, and the card height
-// for this screen width. Short phones show fewer rows instead of scrolling.
+// smallest gaps between them are taken out of the screen height, plus the card
+// height and the gap between cards. Short screens show fewer rows instead of
+// scrolling; on mobile the cards shrink first, to keep 3 rows in view.
 const useCardLayout = () => {
   const mainRef = useRef(null);
   const headerRef = useRef(null);
@@ -30,6 +36,7 @@ const useCardLayout = () => {
   const [layout, setLayout] = useState({
     rows: MAX_VISIBLE_ROWS,
     cardHeight: MD_CARD_HEIGHT,
+    cardGap: MAX_CARD_GAP,
   });
 
   useLayoutEffect(() => {
@@ -51,16 +58,39 @@ const useCardLayout = () => {
         px(getComputedStyle(topSpacer).minHeight) -
         px(getComputedStyle(bottomSpacer).minHeight);
 
-      const cardHeight = window.matchMedia(MD_QUERY).matches
-        ? MD_CARD_HEIGHT
-        : CARD_HEIGHT;
-      const fit = Math.floor((available + CARD_GAP) / (cardHeight + CARD_GAP));
-      const rows = Math.min(MAX_VISIBLE_ROWS, Math.max(1, fit));
+      const rowsThatFit = (height) =>
+        Math.floor((available + MIN_CARD_GAP) / (height + MIN_CARD_GAP));
+
+      const isMd = window.matchMedia(MD_QUERY).matches;
+      let cardHeight = isMd ? MD_CARD_HEIGHT : CARD_HEIGHT;
+      let rows = Math.min(MAX_VISIBLE_ROWS, Math.max(1, rowsThatFit(cardHeight)));
+
+      if (
+        !isMd &&
+        rows < MIN_MOBILE_ROWS &&
+        rowsThatFit(MIN_CARD_HEIGHT) >= MIN_MOBILE_ROWS
+      ) {
+        rows = MIN_MOBILE_ROWS;
+        cardHeight = Math.floor(
+          (available - (rows - 1) * MIN_CARD_GAP) / rows,
+        );
+      }
+
+      // Height left over is shared by the gaps between the cards and the two
+      // spacers, so widening the card gap never costs a row
+      const spare =
+        available - rows * cardHeight - (rows - 1) * MIN_CARD_GAP;
+      const cardGap = Math.min(
+        MAX_CARD_GAP,
+        MIN_CARD_GAP + Math.max(0, Math.floor(spare / (rows + 1))),
+      );
 
       setLayout((prev) =>
-        prev.rows === rows && prev.cardHeight === cardHeight
+        prev.rows === rows &&
+        prev.cardHeight === cardHeight &&
+        prev.cardGap === cardGap
           ? prev
-          : { rows, cardHeight },
+          : { rows, cardHeight, cardGap },
       );
     };
 
@@ -82,10 +112,11 @@ const useCardLayout = () => {
   };
 };
 
-// Quiz-style layout that never scrolls. On mobile the header sits at the top,
-// the 1-5 rating buttons stay pinned to the bottom, and the question cards are
-// centred between them with an equal gap above and below. From tablet up
-// everything is grouped and centred. Short screens show fewer cards.
+// Quiz-style layout that never scrolls. The header, question cards and 1-5
+// rating buttons are grouped and centred, with an equal gap above and below
+// the cards that grows up to 48px. Short screens show fewer cards, but mobile
+// keeps at least 3. Gaps are in px, not Tailwind's rem scale: Webflow can set
+// <html> to 14px, which would shrink them.
 const DomainScoring = ({ scoringState, onRatingSelect, scrollRef }) => {
   const { dataset, currentDomainIdx, currentQuestionIdx, selectedRating } =
     scoringState;
@@ -103,8 +134,9 @@ const DomainScoring = ({ scoringState, onRatingSelect, scrollRef }) => {
     ratingsRef,
     rows,
     cardHeight,
+    cardGap,
   } = useCardLayout();
-  const rowHeight = cardHeight + CARD_GAP;
+  const rowHeight = cardHeight + cardGap;
   const visibleCount = Math.min(rows, activeDomain.questions.length);
   const topIndex = getQuestionWindowStart(
     activeDomain.questions.length,
@@ -115,12 +147,12 @@ const DomainScoring = ({ scoringState, onRatingSelect, scrollRef }) => {
   return (
     <main
       ref={mainRef}
-      className="flex-1 min-h-0 flex flex-col items-center md:justify-center text-center max-w-2xl w-full mx-auto px-[16px] pt-4 md:pt-0"
+      className="flex-1 min-h-0 flex flex-col items-center justify-center text-center max-w-2xl w-full mx-auto px-[16px] pt-[8px] md:pt-0"
     >
       {/* Step, domain name and progress */}
       <div
         ref={headerRef}
-        className="flex flex-col items-center gap-3 w-full shrink-0"
+        className="flex flex-col items-center gap-[clamp(12px,2.2dvh,20px)] w-full shrink-0"
       >
         {/* Same progress circle as the screening questions */}
         <div
@@ -142,12 +174,12 @@ const DomainScoring = ({ scoringState, onRatingSelect, scrollRef }) => {
         </div>
       </div>
 
-      {/* The two spacers split the leftover height equally on mobile, so the
-          gap above the cards always matches the gap below them */}
+      {/* The two spacers share the leftover height equally, up to 48px each,
+          so the gap above the cards always matches the gap below them */}
       <div
         ref={topSpacerRef}
         aria-hidden="true"
-        className="flex-1 md:flex-none min-h-[24px] md:min-h-[28px]"
+        className="flex-1 min-h-[clamp(16px,3.5dvh,28px)] md:min-h-[32px] max-h-[48px]"
       />
 
       {/* Question list: up to 4 rows, fewer on short screens */}
@@ -155,7 +187,7 @@ const DomainScoring = ({ scoringState, onRatingSelect, scrollRef }) => {
         <div
           className="relative w-full max-w-[420px] overflow-hidden"
           style={{
-            height: visibleCount * rowHeight - CARD_GAP,
+            height: visibleCount * rowHeight - cardGap,
           }}
         >
           {/* Keyed by domain so a new domain fades in fresh instead of
@@ -177,7 +209,7 @@ const DomainScoring = ({ scoringState, onRatingSelect, scrollRef }) => {
                   transform: `translateY(${-(topIndex * rowHeight)}px)`,
                 }}
                 transition={SLIDE_TRANSITION}
-                style={{ willChange: "transform", rowGap: CARD_GAP }}
+                style={{ willChange: "transform", rowGap: cardGap }}
                 className="flex flex-col items-center w-full"
               >
                 {activeDomain.questions.map((qText, idx) => {
@@ -218,16 +250,16 @@ const DomainScoring = ({ scoringState, onRatingSelect, scrollRef }) => {
       <div
         ref={bottomSpacerRef}
         aria-hidden="true"
-        className="flex-1 md:flex-none min-h-[24px] md:min-h-[28px]"
+        className="flex-1 min-h-[clamp(16px,3.5dvh,28px)] md:min-h-[32px] max-h-[48px]"
       />
 
-      {/* Rating controls: always visible. Five rounded squares that share the
-          cards' full width, with the same 10px gap, so the edges line up */}
+      {/* Rating controls: always visible. Five rounded squares, up to 60px
+          each, centred under the cards */}
       <div
         ref={ratingsRef}
-        className="flex flex-col items-center gap-3 shrink-0 w-full pb-2 md:pb-0"
+        className="flex flex-col items-center gap-[12px] md:gap-[16px] shrink-0 w-full"
       >
-        <div className="flex justify-center items-center gap-2 md:gap-3 w-full">
+        <div className="flex justify-center items-center gap-[10px] md:gap-[14px] w-full">
           {RATING_OPTIONS.map((num) => {
             const isSelected = selectedRating === num;
             return (

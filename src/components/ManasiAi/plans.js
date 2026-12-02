@@ -1,60 +1,41 @@
-// The plans shown at the end of the roadmap. Same as the Subscription page's
-// plans in PlanPicker.jsx: when a price, text or picture changes, change it
-// in both places.
+// The plans shown at the end of the roadmap. The prices match the
+// Subscription page's plans in PlanPicker.jsx: when a price changes, change
+// it in both places.
 
 export const BUY_URL = "https://www.manascience.in/coming-soon";
+export const HOME_URL = "https://www.manascience.in/";
+
+// Picture and logo on the "You're One Step Away!" card
+export const PLANS_IMAGE_URL =
+  "https://res.cloudinary.com/dspwbbjyt/image/upload/v1796172626/Photo_fxd9sd.png";
+export const PLANS_LOGO_URL =
+  "https://res.cloudinary.com/dspwbbjyt/image/upload/v1796172708/Frame_216_mvwumd.svg";
+
+// Seconds the "roadmap will be sent" screen shows before going home
+export const FREE_ROADMAP_REDIRECT_SECONDS = 5;
 
 export const PLANS = [
   {
     id: "starter",
     title: "Single Roadmap",
-    subtitle: "A personalized roadmap for your therapy journey.",
+    subtitle: "A personalised therapy roadmap",
     price: "₹999",
-    period: "",
-    buttonText: "Get Involved",
-    image:
-      "https://res.cloudinary.com/dspwbbjyt/image/upload/v1785938548/Image_jyjcj0.png",
-    includes: [
-      "One personalized Manasi roadmap",
-      "7-day full platform access",
-      "Therapy Library & Learning Hub",
-      "Community access",
-      "One time roadmap only",
-    ],
+    period: "Starter",
   },
   {
     id: "quarterly",
     title: "Quarterly Care",
-    subtitle:
-      "Consistent guidance and structured support designed for families.",
+    subtitle: "Structured support for families",
     price: "₹2,999",
-    period: "",
-    buttonText: "Get Involved",
-    image:
-      "https://res.cloudinary.com/dspwbbjyt/image/upload/v1795687013/Group_1261154510_1_f7ljrg.png",
-    includes: [
-      "+1 personalized Manasi roadmap",
-      "Full platform access",
-      "Therapy Library & Learning Hub",
-      "Community access",
-      "Updatable roadmaps",
-    ],
+    period: "Quarterly",
   },
   {
     id: "yearly",
     title: "Yearly Care",
-    subtitle: "A year of guidance, resources and roadmap updates",
+    subtitle: "Guidance, resources and updates",
     price: "₹9,999",
-    period: "",
-    buttonText: "Get Involved",
-    image:
-      "https://res.cloudinary.com/dspwbbjyt/image/upload/v1789202513/Group_1261154509_r7pqmu.png",
-    includes: [
-      "+2 personalized Manasi roadmaps",
-      "Full platform access",
-      "Therapy Library & Learning Hub",
-      "Community access",
-      "Updatable roadmaps",
-    ],
+    period: "Yearly",
   },
 ];
+
+export const DEFAULT_PLAN_ID = "yearly";

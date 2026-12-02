@@ -1,19 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import tick from "../../assets/tick.svg";
 import { supabase } from "../../supabase";
 import { linkGuestRoadmaps } from "./linkGuestRoadmaps";
-import { BUY_URL, PLANS } from "./plans";
-
-// How far a card has to be dragged before it changes plan
-const SWIPE_THRESHOLD = 60;
-
-// Card slides in from the side it was asked for
-const cardSlide = {
-  enter: (dir) => ({ opacity: 0, x: dir * 80 }),
-  center: { opacity: 1, x: 0 },
-  exit: (dir) => ({ opacity: 0, x: dir * -80 }),
-};
+import {
+  BUY_URL,
+  DEFAULT_PLAN_ID,
+  FREE_ROADMAP_REDIRECT_SECONDS,
+  HOME_URL,
+  PLANS,
+  PLANS_IMAGE_URL,
+  PLANS_LOGO_URL,
+} from "./plans";
 
 // Same account work as the Subscription page: adds the finished roadmap to
 // the signed-in user's account and returns their current plan. Neither
@@ -36,66 +33,150 @@ const loadActivePlan = async () => {
   return data?.plan ?? null;
 };
 
-// What the plan includes. Opens on click, and on hover on desktop: above the
-// button on small screens, right beside it on desktop.
-const KnowMore = ({ plan }) => {
-  const [isOpen, setIsOpen] = useState(false);
-  const wrapperRef = useRef(null);
+const fadeUp = {
+  initial: { opacity: 0, y: 16 },
+  animate: { opacity: 1, y: 0 },
+  exit: { opacity: 0 },
+  transition: { duration: 0.35, ease: [0.22, 1, 0.36, 1] },
+};
+
+const PlanOption = ({ plan, isSelected, isActive, onSelect }) => (
+  <label
+    className={`relative flex items-center gap-[14px] lg:gap-[18px] min-h-[60px] lg:min-h-[88px] px-[14px] md:px-[18px] lg:px-[20px] py-[10px] lg:py-[14px] rounded-[24px] lg:rounded-[30px] border cursor-pointer transition-colors duration-200 ${
+      isSelected
+        ? "bg-white border-white"
+        : "bg-[#FAF4E8] border-[#E8D3C1] hover:bg-[#FDF9F2]"
+    }`}
+  >
+    <input
+      type="radio"
+      name="roadmap-plan"
+      value={plan.id}
+      checked={isSelected}
+      onChange={onSelect}
+      className="peer sr-only"
+    />
+    {/* The dot is the filled circle showing through a white inset ring, so
+        it is always exactly centred, even when the card is zoomed down */}
+    <span
+      aria-hidden="true"
+      className={`shrink-0 size-[24px] rounded-full border-2 transition-[background-color,border-color,box-shadow] duration-200 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[#68270B] ${
+        isSelected
+          ? "border-[#B77145] bg-[#B77145] shadow-[inset_0_0_0_4px_#fff]"
+          : "border-[#DCC4B1] bg-transparent"
+      }`}
+    />
+
+    <span className="min-w-0 flex-1 flex flex-col gap-[4px] lg:gap-[6px] text-left">
+      <span className="text-[14px] md:text-[16px] lg:text-[17px] font-semibold leading-[1.2] tracking-[-0.02em] text-[#68270B]">
+        {plan.title}
+        {isActive && (
+          <span className="ml-[6px] align-middle inline-block px-[8px] py-[2px] rounded-full bg-[#B77145] text-white text-[10px] font-semibold tracking-normal">
+            Current
+          </span>
+        )}
+      </span>
+      <span className="text-[11px] md:text-[13px] lg:text-[14px] font-normal leading-[1.25] text-[#9E7B66]">
+        {plan.subtitle}
+      </span>
+    </span>
+
+    <span className="shrink-0 self-start flex flex-col items-end gap-[2px] lg:gap-[4px] pt-[2px]">
+      <span className="text-[15px] md:text-[18px] lg:text-[21px] font-bold leading-[1.2] tracking-[-0.01em] text-[#68270B]">
+        {plan.price}
+      </span>
+      {/* The plan length only shows on desktop, like the design */}
+      <span className="hidden lg:block text-[12px] font-normal leading-[1.2] text-[#9E7B66]">
+        {plan.period}
+      </span>
+    </span>
+  </label>
+);
+
+const OneStepCard = ({ className }) => (
+  <div
+    className={`relative overflow-hidden rounded-[22px] md:rounded-[28px] lg:rounded-[32px] bg-[#C99572] ${className}`}
+  >
+    <img
+      src={PLANS_IMAGE_URL}
+      alt="A mother playing with her child"
+      draggable={false}
+      className="absolute inset-0 size-full object-cover object-[65%_30%] lg:object-[60%_center]"
+    />
+    <div className="absolute inset-0 bg-linear-to-t from-[#B77145]/70 via-[#B77145]/10 to-transparent" />
+    <img
+      src={PLANS_LOGO_URL}
+      alt=""
+      draggable={false}
+      className="absolute top-[14px] right-[14px] lg:top-[22px] lg:right-[22px] w-[28px] md:w-[34px] lg:w-[42px] h-auto"
+    />
+    <p className="absolute left-[20px] bottom-[18px] md:left-[26px] md:bottom-[24px] lg:left-[28px] lg:bottom-[30px] text-[20px] md:text-[26px] lg:text-[34px] font-medium leading-[1.25] tracking-[-0.04em] text-white text-left">
+      You&apos;re One
+      <br />
+      Step Away!
+    </p>
+  </div>
+);
+
+// Shown after "Receive my free roadmap", then goes to the homepage
+const FreeRoadmapSent = () => {
+  const [secondsLeft, setSecondsLeft] = useState(FREE_ROADMAP_REDIRECT_SECONDS);
 
   useEffect(() => {
-    const handlePressOutside = (event) => {
-      // composedPath, because on Webflow the app is in a shadow root, where
-      // event.target is always the root and never the button
-      if (!event.composedPath().includes(wrapperRef.current)) setIsOpen(false);
-    };
-    document.addEventListener("pointerdown", handlePressOutside);
-    return () => document.removeEventListener("pointerdown", handlePressOutside);
-  }, []);
+    if (secondsLeft <= 0) {
+      window.location.assign(HOME_URL);
+      return;
+    }
+    const timer = setTimeout(() => setSecondsLeft((s) => s - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [secondsLeft]);
 
   return (
-    <div ref={wrapperRef} className="group relative">
-      <button
-        type="button"
-        onClick={() => setIsOpen((prev) => !prev)}
-        aria-expanded={isOpen}
-        className="py-[4px] text-[14px] md:text-[16px] font-bold leading-[1.2] tracking-[-0.02em] text-white underline-offset-4 hover:underline cursor-pointer"
-      >
-        Know more
-      </button>
-
-      {/* The gap to the button is padding, so moving the mouse across it
-          doesn't close the pop-up */}
-      <div
-        className={`${isOpen ? "block" : "hidden lg:group-hover:block"} absolute z-30 bottom-full left-1/2 -translate-x-1/2 pb-[8px] lg:bottom-0 lg:left-full lg:translate-x-0 lg:pb-0 lg:pl-[16px]`}
-      >
-        <div className="w-[288px] max-w-[calc(100vw-32px)] lg:w-[320px] p-[20px] short-landscape:p-[14px] rounded-[20px] bg-[#FAF4E8] text-[#B77145] text-left shadow-xl">
-          <h3 className="mb-[12px] short-landscape:mb-[8px] text-[14px] lg:text-[16px] font-semibold leading-[1.3]">
-            What&apos;s included
-          </h3>
-          <ul className="flex flex-col gap-[5px] text-[12px] lg:text-[16px] short-landscape:text-[12px] font-normal">
-            {plan.includes.map((item) => (
-              <li key={item} className="flex items-center gap-[4px]">
-                <img src={tick} alt="" className="size-[10px] lg:size-[16px]" />
-                <span>{item}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+    <motion.main
+      key="sent"
+      {...fadeUp}
+      className="flex-1 min-h-0 flex flex-col items-center w-full px-[16px] md:px-[24px] text-center text-white"
+    >
+      <div className="my-auto flex flex-col items-center">
+        <img
+          src={PLANS_LOGO_URL}
+          alt=""
+          draggable={false}
+          className="w-[60px] md:w-[72px] lg:w-[88px] short-landscape:w-[44px] h-auto"
+        />
+        <h1 className="mt-[56px] md:mt-[72px] lg:mt-[90px] short-landscape:mt-[24px] text-[clamp(20px,7vw,30px)] md:text-[40px] lg:text-[48px] short-landscape:text-[24px] font-normal leading-[1.25] tracking-[-0.04em] whitespace-nowrap">
+          {/* Fixed line breaks, like the design: after "sent" on phones,
+              after "on" from tablet up. The text never wraps anywhere else */}
+          Your roadmap will be sent <br className="md:hidden" />
+          on
+          <br className="hidden md:block" /> email within 24hrs.
+        </h1>
+        <p
+          aria-live="polite"
+          className="hidden md:block mt-[72px] lg:mt-[100px] short-landscape:mt-[24px] text-[13px] lg:text-[15px] font-normal"
+        >
+          Redirecting to homepage within {secondsLeft}{" "}
+          {secondsLeft === 1 ? "second" : "seconds"}.
+        </p>
       </div>
-    </div>
+      {/* On phones the countdown sits at the bottom of the screen */}
+      <p className="md:hidden shrink-0 text-[12px] font-normal">
+        Redirecting to homepage within {secondsLeft}{" "}
+        {secondsLeft === 1 ? "second" : "seconds"}.
+      </p>
+    </motion.main>
   );
 };
 
-// Last roadmap screen: the Subscription page's plans as a carousel, one card
-// at a time (swipe, drag or use the dots) instead of the plan tabs. The card
-// is an exact copy of the one in PlanPicker.jsx, so change it in both places.
-// Everything is shown at 90% size (zoom, so it takes up less space too), and
-// smaller on short laptop screens so it fits without scrolling. Screens that
-// are still too short scroll.
+// Last roadmap screen: pick a plan ("Get this plan" goes to checkout, coming
+// soon for now) or take the free roadmap, which shows a confirmation and
+// then goes to the homepage. Side by side from 1024px, stacked below that.
+// Short laptop screens zoom it down so it fits without scrolling; anything
+// still too short scrolls.
 const RoadmapPlans = () => {
-  const [{ index, direction }, setSlide] = useState({ index: 0, direction: 1 });
+  const [selectedId, setSelectedId] = useState(DEFAULT_PLAN_ID);
   const [activePlanId, setActivePlanId] = useState(null);
-  const wasDragged = useRef(false);
+  const [isSent, setIsSent] = useState(false);
 
   useEffect(() => {
     let isCurrent = true;
@@ -109,122 +190,62 @@ const RoadmapPlans = () => {
     };
   }, []);
 
-  const plan = PLANS[index];
-  const isActivePlan = activePlanId === plan.id;
-
-  const showPlan = (next) => {
-    if (next < 0 || next >= PLANS.length || next === index) return;
-    setSlide({ index: next, direction: next > index ? 1 : -1 });
-  };
-
-  const handleDragEnd = (_event, { offset }) => {
-    if (offset.x < -SWIPE_THRESHOLD) showPlan(index + 1);
-    else if (offset.x > SWIPE_THRESHOLD) showPlan(index - 1);
-  };
+  const isActivePlan = activePlanId === selectedId;
 
   return (
-    <main className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden flex flex-col w-full px-[16px]">
-      <motion.div
-        initial={{ opacity: 0, y: 16 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-        className="relative my-auto shrink-0 w-full [zoom:0.9] lg:[@media(min-height:631px)_and_(max-height:690px)]:[zoom:0.82] lg:[@media(max-height:630px)]:[zoom:0.75] flex flex-col items-center text-center"
-      >
-        <h1 className="shrink-0 mb-[clamp(10px,3.8dvh,40px)] short-landscape:mb-[8px] text-[clamp(26px,min(4.6dvh,8.5vw),44px)] short-landscape:text-[22px] font-normal leading-[1.2] tracking-[-0.04em] text-white whitespace-nowrap">
-          Find Your Perfect Plan
-        </h1>
+    <AnimatePresence mode="wait" initial={false}>
+      {isSent ? (
+        <FreeRoadmapSent key="sent" />
+      ) : (
+        <motion.main
+          key="plans"
+          {...fadeUp}
+          className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden flex flex-col w-full px-[16px] md:px-[32px] md:pt-[56px] lg:pt-0"
+        >
+          <div className="my-auto py-[16px] md:py-[8px] lg:py-[16px] shrink-0 w-full flex flex-col items-center lg:[@media(min-height:701px)_and_(max-height:800px)]:[zoom:0.88] lg:[@media(max-height:700px)]:[zoom:0.78]">
+          
+            <div className="w-full max-w-[360px] md:max-w-[460px] lg:max-w-[880px] p-[12px] md:p-[14px] lg:p-[20px] rounded-[36px] md:rounded-[44px] lg:rounded-[52px] bg-white/20 flex flex-col lg:flex-row gap-[12px] lg:gap-[28px]">
+              <OneStepCard className="w-full h-[148px] md:h-[clamp(110px,calc(100dvh_-_520px),220px)] short-landscape:h-[120px] lg:h-auto lg:w-[42%] lg:shrink-0 lg:min-h-[440px]" />
 
-        <AnimatePresence mode="wait" custom={direction} initial={false}>
-          <motion.div
-            key={plan.id}
-            custom={direction}
-            variants={cardSlide}
-            initial="enter"
-            animate="center"
-            exit="exit"
-            transition={{ duration: 0.3, ease: "easeOut" }}
-            drag="x"
-            dragConstraints={{ left: 0, right: 0 }}
-            dragElastic={0.35}
-            onDragStart={() => {
-              wasDragged.current = true;
-            }}
-            onDragEnd={handleDragEnd}
-            // A drag that starts and ends on the button must not click it
-            onPointerDownCapture={() => {
-              wasDragged.current = false;
-            }}
-            onClickCapture={(event) => {
-              // Keyboard clicks (detail 0) never come from a drag
-              if (!wasDragged.current || event.detail === 0) return;
-              event.preventDefault();
-              event.stopPropagation();
-            }}
-            className="shrink-0 md:h-[480px] lg:h-[540px] h-auto w-full max-w-82.5  md:max-w-[420px] lg:max-w-[440px] lg:max-w-125 bg-[#FAF4E8] text-[#B77145] rounded-[45px] md:rounded-[60px] px-[15px] py-[15px] pt-[25px] md:pb-[25px] md:pt-[40px] md:px-[25px] flex flex-col items-center text-center shadow-xs manrope touch-pan-y cursor-grab active:cursor-grabbing"
-          >
-            <h2 className="text-[28px] md:text-[32px] lg:text-[38px] mb-3 font-medium text-[#B77145] leading-[120%] tracking-[-4%]">
-              {plan.title}
-            </h2>
-            <p className="text-[13px] md:text-[16px] mb-6.5 text-[#B77145]/80 max-w-[220px] md:max-w-[280px] leading-relaxed min-h-[3.25em] line-clamp-2 font-normal tracking-[-2%]">
-              {plan.subtitle}
-            </p>
+              <div className="flex-1 min-w-0 flex flex-col gap-[10px] lg:gap-[8px]">
+                <div
+                  role="radiogroup"
+                  aria-label="Choose a plan"
+                  className="flex flex-col gap-[10px] lg:gap-[8px]"
+                >
+                  {PLANS.map((plan) => (
+                    <PlanOption
+                      key={plan.id}
+                      plan={plan}
+                      isSelected={plan.id === selectedId}
+                      isActive={plan.id === activePlanId}
+                      onSelect={() => setSelectedId(plan.id)}
+                    />
+                  ))}
+                </div>
 
-            <div className="text-[20px] md:text-[24px] mb-6 font-bold text-[#B77145]">
-              {plan.price}
-              <span className="text-lg md:text-[16px] font-semibold mb-6 text-[#B77145]">
-                {plan.period}
-              </span>
-            </div>
+                <button
+                  type="button"
+                  onClick={() => setIsSent(true)}
+                  className="mt-[2px] lg:mt-[4px] h-[52px] lg:h-[70px] rounded-full bg-[#B77145] text-white text-[14px] md:text-[15px] lg:text-[17px] font-semibold tracking-[-0.01em] cursor-pointer transition-[background-color,transform] duration-200 hover:bg-[#A9633A] active:scale-[0.98]"
+                >
+                  Receive my free roadmap
+                </button>
 
-            <div className="relative w-full aspect-4/3 rounded-[30px] md:rounded-[40px] overflow-hidden group">
-              <img
-                src={plan.image}
-                alt={plan.title}
-                draggable={false}
-                className="w-full h-full object-cover transition-transform duration-500"
-              />
-
-              <div className="absolute inset-0 flex items-end justify-center p-6 bg-linear-to-t from-black/20 via-transparent to-transparent">
                 <button
                   type="button"
                   onClick={() => window.location.assign(BUY_URL)}
                   disabled={isActivePlan}
-                  className="cursor-pointer disabled:cursor-default bg-[#b77145]  text-white w-[160px] md:w-[160px] h-[60px] md:h-[70px] rounded-full text-sm  font-semibold transition-all duration-200 flex items-center justify-center gap-2 hover:scale-[1.02]"
+                  className="h-[52px] lg:h-[70px] rounded-full bg-[#68270B] text-white text-[14px] md:text-[15px] lg:text-[17px] font-semibold tracking-[-0.01em] cursor-pointer disabled:cursor-default disabled:opacity-70 transition-[background-color,transform] duration-200 hover:bg-[#561F08] active:scale-[0.98] disabled:active:scale-100"
                 >
-                  {isActivePlan ? "Current Plan" : plan.buttonText}
+                  {isActivePlan ? "Current plan" : "Get this plan"}
                 </button>
               </div>
             </div>
-          </motion.div>
-        </AnimatePresence>
-
-        <div className="shrink-0 mt-[clamp(4px,1.6dvh,16px)] short-landscape:mt-[4px] flex flex-col short-landscape:flex-row items-center gap-[clamp(0px,0.6dvh,8px)] short-landscape:gap-[24px]">
-          {/* Padding around each dot makes it easier to tap */}
-          <div className="flex items-center">
-            {PLANS.map((p, i) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => showPlan(i)}
-                aria-label={`Show ${p.title}`}
-                aria-current={i === index}
-                className="group/dot px-[3px] py-[10px] short-landscape:py-[8px] cursor-pointer"
-              >
-                <span
-                  className={`block h-[7px] rounded-full transition-all duration-300 ${
-                    i === index
-                      ? "w-[18px] bg-white"
-                      : "w-[7px] bg-white/50 group-hover/dot:bg-white/80"
-                  }`}
-                />
-              </button>
-            ))}
           </div>
-
-          <KnowMore plan={plan} />
-        </div>
-      </motion.div>
-    </main>
+        </motion.main>
+      )}
+    </AnimatePresence>
   );
 };
 
