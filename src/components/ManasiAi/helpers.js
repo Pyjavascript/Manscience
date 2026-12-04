@@ -1,5 +1,11 @@
-import { NEUROTYPICAL_SET, NEURODIVERGENT_SET } from "../../data/questionnaires.js";
-import { QUESTIONNAIRE } from "./constants.js";
+import { CORE_DOMAINS, ND_DOMAINS, NT_DOMAINS } from "../../data/questionnaires.js";
+import {
+  CHILD_AGE_LIMIT,
+  DEVELOPMENTAL_HELP_OPTIONS,
+  QUESTIONNAIRE,
+  SCREENING_MAX_AGE,
+  WELLBEING_HELP_OPTIONS,
+} from "./constants.js";
 
 export const getCurrentTime = () =>
   new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -62,21 +68,48 @@ export const getLinkCtas = (cta) => {
 
 // ---------- Screening & scoring ----------
 
-// Picks the domain dataset based on the 4 screening answers
-export const classifyScreening = (answers) => {
-  let ndScore = 0;
-  let ntScore = 0;
+const isScreeningComplete = (answers) =>
+  Array.isArray(answers) && answers.length === QUESTIONNAIRE.length;
 
-  if (answers[0] === "Early Childhood") ndScore++;
-  if (answers[0] === "Started Recently") ntScore++;
-  if (answers[1] === "Yes") ndScore++;
-  if (answers[1] === "No") ndScore++;
-  if (answers[2] === "Yes") ndScore++;
-  if (answers[2] === "No") ndScore++;
-  if (answers[3] === "Yes") ndScore++;
-  if (answers[3] === "No") ntScore++;
+// The answer to the screening question with this `key` (see QUESTIONNAIRE)
+const screeningValue = (answers, key) =>
+  answers[QUESTIONNAIRE.findIndex((q) => q.key === key)];
 
-  return ndScore >= ntScore ? NEURODIVERGENT_SET : NEUROTYPICAL_SET;
+const countTicks = (ticked, options) =>
+  ticked.filter((opt) => options.includes(opt)).length;
+
+// "ND" or "NT" from the "help with" ticks: more developmental ticks than
+// wellbeing ones, a tie, or nothing ticked is ND; otherwise NT. Null until
+// the screening is finished.
+export const getClassification = (answers) => {
+  if (!isScreeningComplete(answers)) return null;
+  const help = screeningValue(answers, "help");
+  const ticked = Array.isArray(help) ? help : [];
+  return countTicks(ticked, DEVELOPMENTAL_HELP_OPTIONS) >=
+    countTicks(ticked, WELLBEING_HELP_OPTIONS)
+    ? "ND"
+    : "NT";
+};
+
+const isChild = (answers) =>
+  Number(screeningValue(answers, "age")) < CHILD_AGE_LIMIT;
+
+// The rating questions the screening picks: the core domains, then the ND
+// or NT module, worded for a child (answered by a parent) under 18 and for
+// an adult otherwise. The NT module is adults only, so a child classed NT
+// gets the core domains alone. Each domain is { domain, type, questions }
+// with the questions as plain text. Empty until the screening is finished.
+export const buildRoadmapDataset = (answers) => {
+  const classification = getClassification(answers);
+  if (!classification) return [];
+
+  const child = isChild(answers);
+  const module = classification === "ND" ? ND_DOMAINS : child ? [] : NT_DOMAINS;
+  return [...CORE_DOMAINS, ...module].map(({ domain, type, questions }) => ({
+    domain,
+    type,
+    questions: questions.map((q) => (child ? q.child : q.adult)),
+  }));
 };
 
 const getSeverity = (percentage) => {
@@ -85,12 +118,8 @@ const getSeverity = (percentage) => {
   return "Low";
 };
 
-// "ND" or "NT", for the domain set the screening picked
-export const getClassification = (dataset) =>
-  dataset === NEURODIVERGENT_SET ? "ND" : "NT";
-
 // Converts the per-domain ratings into the body sent to the roadmap APIs
-export const buildRoadmapPayload = (answers, dataset, userId) => {
+export const buildRoadmapPayload = (answers, dataset, classification, userId) => {
   const score = Object.keys(answers).map((domainName) => {
     const ratings = answers[domainName];
     const rawScore = ratings.reduce((sum, val) => sum + val, 0);
@@ -107,9 +136,25 @@ export const buildRoadmapPayload = (answers, dataset, userId) => {
 
   return {
     user_id: userId,
-    Classification: getClassification(dataset),
+    Classification: classification,
     score,
   };
+};
+
+// A screening answer as one line of text, for chat history and reports
+export const formatScreeningAnswer = (question, value) => {
+  if (value === null || value === undefined) return "";
+  if (question.kind === "age") {
+    return Number(value) >= SCREENING_MAX_AGE ? `${SCREENING_MAX_AGE}+` : String(value);
+  }
+  if (question.kind === "multi") {
+    return value.length ? value.join(", ") : "None selected";
+  }
+  if (question.kind === "diagnosis") {
+    const detail = value.detail?.trim();
+    return value.answer === "Yes" && detail ? `Yes: ${detail}` : value.answer;
+  }
+  return value;
 };
 
 // True once every question in every domain of `dataset` has a rating
@@ -124,7 +169,7 @@ export const isScoringComplete = (answers, dataset) =>
 export const buildRoadmapTurns = (screeningAnswers, dataset, answers) => [
   ...QUESTIONNAIRE.map((q, i) => ({
     question: q.question,
-    answer: screeningAnswers[i],
+    answer: formatScreeningAnswer(q, screeningAnswers[i]),
   })),
   ...dataset.flatMap((d) =>
     (answers[d.domain] || []).map((rating, qi) => ({
@@ -208,18 +253,56 @@ const ROADMAP_SESSION_TITLE = "Roadmap Assessment";
 export const isRoadmapSession = (record) =>
   record.title === ROADMAP_SESSION_TITLE;
 
+// Roadmaps saved before the current screening had 4 screening questions and
+// one of two fixed question sets: 49 rating questions (ND) or 50 (NT),
+// picked by this rule. Kept so their history still shows as complete.
+const LEGACY_SCREENING_LENGTH = 4;
+const LEGACY_RATING_TOTALS = { ND: 49, NT: 50 };
+const legacyClassification = ([onset, settings, lifeEvent, mentioned]) => {
+  let nd = 0;
+  let nt = 0;
+  if (onset === "Early Childhood") nd++;
+  if (onset === "Started Recently") nt++;
+  if (settings === "Yes" || settings === "No") nd++;
+  if (lifeEvent === "Yes" || lifeEvent === "No") nd++;
+  if (mentioned === "Yes") nd++;
+  if (mentioned === "No") nt++;
+  return nd >= nt ? "ND" : "NT";
+};
+
+// Screening answers back from their history text (see formatScreeningAnswer).
+// Only what routing needs has to survive: the age and the ticked options.
+const screeningAnswersFromTurns = (turns) =>
+  QUESTIONNAIRE.map((q, i) => {
+    const text = String(turns[i]?.answer ?? "");
+    if (q.kind === "age") return parseInt(text, 10);
+    if (q.kind === "multi") return q.options.filter((opt) => text.includes(opt));
+    return text;
+  });
+
 // The screening answers pick the domain set, which fixes how many
 // questions the roadmap has. Total is null until screening is done.
 export const getRoadmapProgress = (record) => {
   const turns = record.history || [];
   const answered = turns.length;
+  const isLegacy =
+    answered > 0 && turns[0].question !== QUESTIONNAIRE[0].question;
+
+  if (isLegacy) {
+    if (answered < LEGACY_SCREENING_LENGTH) {
+      return { answered, total: null, isComplete: false };
+    }
+    const classification = legacyClassification(
+      turns.slice(0, LEGACY_SCREENING_LENGTH).map((turn) => turn.answer),
+    );
+    const total = LEGACY_SCREENING_LENGTH + LEGACY_RATING_TOTALS[classification];
+    return { answered, total, isComplete: answered >= total };
+  }
+
   if (answered < QUESTIONNAIRE.length) {
     return { answered, total: null, isComplete: false };
   }
-
-  const dataset = classifyScreening(
-    turns.slice(0, QUESTIONNAIRE.length).map((turn) => turn.answer),
-  );
+  const dataset = buildRoadmapDataset(screeningAnswersFromTurns(turns));
   const total =
     QUESTIONNAIRE.length +
     dataset.reduce((sum, domain) => sum + domain.questions.length, 0);
@@ -374,6 +457,40 @@ export const normalizeRoadmapResult = (row) => {
     })),
     aggregated_therapies: result.aggregated_therapies || [],
     practitioner_summary: result.practitioner_summary || "",
+  };
+};
+
+// The same shape as normalizeRoadmapResult, for a guest roadmap session
+// (roadmap_sessions row) that has no account yet: its answers are scored here,
+// as linkGuestRoadmaps does before sending them. `payload` is what the
+// mapped-therapies API takes; therapies are fetched separately.
+export const guestRoadmapResult = (session) => {
+  const screening = session.screening_answers || [];
+  const classification =
+    getClassification(screening) || session.classification;
+  const dataset = buildRoadmapDataset(screening);
+  const payload = buildRoadmapPayload(
+    session.domain_answers || {},
+    dataset,
+    classification,
+    session.id,
+  );
+
+  return {
+    id: session.id,
+    user_id: null,
+    isGuest: true,
+    classification,
+    updated_at: session.completed_at || session.updated_at,
+    payload,
+    mapped_domains: payload.score.map((d) => ({
+      domain: (d.domain || "").trim(),
+      domain_type: d.domain_type,
+      score: d.Score,
+      severity: d.Severity,
+    })),
+    aggregated_therapies: [],
+    practitioner_summary: "",
   };
 };
 

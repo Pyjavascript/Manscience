@@ -36,11 +36,16 @@ import {
 import { supabase } from "../supabase";
 import {
   ROADMAP_RESULTS_TABLE,
+  guestRoadmapResult,
   normalizeRoadmapResult,
 } from "../components/ManasiAi/helpers";
+import { fetchMappedTherapies } from "../components/ManasiAi/api";
 import logo from "../assets/form/LogoBrown.svg";
-import { jsPDF } from "jspdf";
-import autoTable from "jspdf-autotable";
+import {
+  buildRoadmapPdf,
+  roadmapPdfBase64,
+  roadmapPdfFileName,
+} from "../components/ManasiAi/roadmapPdf.js";
 import { FaFilePdf, FaClipboardList } from "react-icons/fa";
 
 import CmsItemFormModal from "../components/cms/CmsItemFormModal";
@@ -201,6 +206,8 @@ const Dashboard = () => {
 
   // --- AI ROADMAP STORAGE STATES ---
   const [roadmapsList, setRoadmapsList] = useState([]);
+  const [guestRoadmapsList, setGuestRoadmapsList] = useState([]);
+  const [guestTherapiesLoading, setGuestTherapiesLoading] = useState(false);
   const [roadmapModalUser, setRoadmapModalUser] = useState(null);
   const [isSendingEmail, setIsSendingEmail] = useState(false);
   const [roadmapLoading, setRoadmapLoading] = useState(false);
@@ -266,108 +273,14 @@ const Dashboard = () => {
     return code || "Neurotypical";
   };
 
-  const generateRoadmapPdf = (user, roadmapData) => {
-    const doc = new jsPDF();
-
-    // Header Accent Banner Configuration
-    doc.setFillColor(183, 113, 69); // #B77145 ManaScience brand
-    doc.rect(0, 0, 210, 40, "F");
-
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(20);
-    doc.setTextColor(255, 255, 255);
-    doc.text("COGNITIVE PROFILE ROADMAP", 15, 26);
-
-    // User Details Block Area
-    doc.setFontSize(12);
-    doc.setTextColor(34, 34, 34);
-    doc.text("USER DETAILS", 15, 52);
-
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(10);
-    doc.text(`Full Account Name :  ${user?.name || "Anonymous Guest"}`, 15, 62);
-    doc.text(`Registered Email   :  ${user?.email || "N/A"}`, 15, 70);
-
-    const classificationLabel = getClassificationText(
-      roadmapData?.classification,
-    );
-    doc.setFont("helvetica", "bold");
-    doc.text(`Classification    :  ${classificationLabel}`, 15, 78);
-
-    doc.setDrawColor(226, 232, 240);
-    doc.line(15, 84, 195, 84);
-
-    // Profile Summary Table (Domain & Severity only)
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(12);
-    doc.text("Profile Summary", 15, 94);
-
-    const mappedDomainsArray = roadmapData?.mapped_domains || [];
-    const tableRows = mappedDomainsArray.map((item) => [
-      item.domain || "General Domain",
-      item.severity || "Low",
-    ]);
-
-    autoTable(doc, {
-      startY: 100,
-      head: [["Assessment Domain", "Severity"]],
-      body: tableRows,
-      headStyles: { fillColor: [89, 50, 234], fontStyle: "bold" },
-      bodyStyles: { font: "helvetica", fontSize: 10 },
-      alternateRowStyles: { fillColor: [248, 250, 252] },
-      margin: { left: 15, right: 15 },
-      theme: "striped",
-    });
-
-    // Recommendations Section (Clean List Format)
-    let currentY = doc.lastAutoTable.finalY || 160;
-    currentY += 14;
-
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(12);
-    doc.setTextColor(34, 34, 34);
-    doc.text("Recommendations:", 15, currentY);
-    currentY += 8;
-
-    const aggregatedTherapies = roadmapData?.aggregated_therapies || [];
-
-    if (aggregatedTherapies.length === 0) {
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(10);
-      doc.setTextColor(120, 120, 120);
-      doc.text("• No recommendations listed", 18, currentY);
-    } else {
-      aggregatedTherapies.forEach((item) => {
-        // Check for page overflow
-        if (currentY > 270) {
-          doc.addPage();
-          currentY = 20;
-        }
-
-        doc.setFont("helvetica", "bold");
-        doc.setFontSize(10);
-        doc.setTextColor(34, 34, 34);
-        doc.text(`• ${item.therapy || "N/A"}`, 18, currentY);
-        currentY += 6;
-
-        const domainsStr = Array.isArray(item.domains)
-          ? item.domains.join(", ")
-          : "N/A";
-        const relevanceStr = Array.isArray(item.relevance)
-          ? item.relevance.join(", ")
-          : "N/A";
-
-        // doc.setFont("helvetica", "normal");
-        // doc.setFontSize(9);
-        // doc.setTextColor(80, 80, 80);
-        // doc.text(`   Target Domains: ${domainsStr}`, 22, currentY);
-        // currentY += 5;
-        // doc.text(`   Relevance: ${relevanceStr}`, 22, currentY);
-        // currentY += 8;
-      });
+  const generateRoadmapPdf = async (user, roadmapData) => {
+    try {
+      const doc = await buildRoadmapPdf(user, roadmapData);
+      doc.save(roadmapPdfFileName(user));
+    } catch (err) {
+      console.error("Roadmap PDF error:", err);
+      alert(`Couldn't create the PDF: ${err.message}`);
     }
-
-    doc.save(`Roadmap_Report_${user?.name || "User"}.pdf`);
   };
 
   const emailRoadmapPdf = async (user, roadmapData) => {
@@ -379,106 +292,8 @@ const Dashboard = () => {
     try {
       setIsSendingEmail(true);
 
-      const doc = new jsPDF();
-
-      doc.setFillColor(89, 50, 234);
-      doc.rect(0, 0, 210, 40, "F");
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(20);
-      doc.setTextColor(255, 255, 255);
-      doc.text("COGNITIVE PROFILE ROADMAP", 15, 26);
-
-      doc.setFontSize(12);
-      doc.setTextColor(34, 34, 34);
-      doc.text("USER DETAILS", 15, 52);
-
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(10);
-      doc.text(
-        `Full Account Name :  ${user?.name || "Anonymous Guest"}`,
-        15,
-        62,
-      );
-      doc.text(`Registered Email   :  ${user?.email || "N/A"}`, 15, 70);
-
-      const classificationLabel = getClassificationText(
-        roadmapData?.classification,
-      );
-      doc.setFont("helvetica", "bold");
-      doc.text(`Classification    :  ${classificationLabel}`, 15, 78);
-
-      doc.setDrawColor(226, 232, 240);
-      doc.line(15, 84, 195, 84);
-
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(12);
-      doc.text("Profile Summary", 15, 94);
-
-      const mappedDomainsArray = roadmapData?.mapped_domains || [];
-      const tableRows = mappedDomainsArray.map((item) => [
-        item.domain || "General Domain",
-        item.severity || "Low",
-      ]);
-
-      autoTable(doc, {
-        startY: 100,
-        head: [["Assessment Domain", "Severity"]],
-        body: tableRows,
-        headStyles: { fillColor: [89, 50, 234], fontStyle: "bold" },
-        bodyStyles: { font: "helvetica", fontSize: 10 },
-        alternateRowStyles: { fillColor: [248, 250, 252] },
-        margin: { left: 15, right: 15 },
-        theme: "striped",
-      });
-
-      let currentY = doc.lastAutoTable.finalY || 160;
-      currentY += 14;
-
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(12);
-      doc.setTextColor(34, 34, 34);
-      doc.text("Recommendations:", 15, currentY);
-      currentY += 8;
-
-      const aggregatedTherapies = roadmapData?.aggregated_therapies || [];
-
-      if (aggregatedTherapies.length === 0) {
-        doc.setFont("helvetica", "normal");
-        doc.setFontSize(10);
-        doc.setTextColor(120, 120, 120);
-        doc.text("• No recommendations listed", 18, currentY);
-      } else {
-        aggregatedTherapies.forEach((item) => {
-          if (currentY > 270) {
-            doc.addPage();
-            currentY = 20;
-          }
-
-          doc.setFont("helvetica", "bold");
-          doc.setFontSize(10);
-          doc.setTextColor(34, 34, 34);
-          doc.text(`• ${item.therapy || "N/A"}`, 18, currentY);
-          currentY += 6;
-
-          const domainsStr = Array.isArray(item.domains)
-            ? item.domains.join(", ")
-            : "N/A";
-          const relevanceStr = Array.isArray(item.relevance)
-            ? item.relevance.join(", ")
-            : "N/A";
-
-          // doc.setFont("helvetica", "normal");
-          // doc.setFontSize(9);
-          // doc.setTextColor(80, 80, 80);
-          // doc.text(`   Target Domains: ${domainsStr}`, 22, currentY);
-          // currentY += 5;
-          // doc.text(`   Relevance: ${relevanceStr}`, 22, currentY);
-          // currentY += 8;
-        });
-      }
-
-      const pdfBase64Raw = doc.output("datauristring");
-      const base64Content = pdfBase64Raw.split(",")[1];
+      const doc = await buildRoadmapPdf(user, roadmapData);
+      const base64Content = roadmapPdfBase64(doc);
 
       const { data, error } = await supabase.functions.invoke(
         "send-roadmap-email",
@@ -488,12 +303,16 @@ const Dashboard = () => {
             recipientEmail: user.email,
             recipientName: user.name || "Valued Member",
             pdfAttachment: base64Content,
-            fileName: `Roadmap_Report_${user.name || "User"}.pdf`,
+            fileName: roadmapPdfFileName(user),
           },
         },
       );
 
-      if (error) throw error;
+      if (error) {
+        // supabase-js hides the function's own message behind a generic one
+        const details = await error.context?.json?.().catch(() => null);
+        throw new Error(details?.error || error.message);
+      }
 
       if (data?.success) {
         alert(`Roadmap layout successfully dispatched to ${user.email}!`);
@@ -524,6 +343,68 @@ const Dashboard = () => {
       console.error("Error gathering system roadmap parameters:", err.message);
     } finally {
       setRoadmapLoading(false);
+    }
+    fetchGuestRoadmaps();
+  };
+
+  // Guests who verified their email and finished the roadmap but have no
+  // account yet. They have no scores or therapies until they sign up.
+  const fetchGuestRoadmaps = async () => {
+    try {
+      const response = await fetch(
+        "https://obzogpozgoolhededqkb.supabase.co/functions/v1/admin-users",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "guest_roadmaps" }),
+        },
+      );
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || response.status);
+      setGuestRoadmapsList(
+        (result.guests || []).map((guest) => ({
+          ...guest,
+          roadmap: guestRoadmapResult(guest),
+        })),
+      );
+    } catch (err) {
+      console.error("Error loading guest roadmaps:", err.message);
+    }
+  };
+
+  // Opens a guest roadmap. Its scores are worked out from the answers; the
+  // therapies are fetched the first time it is opened, then kept.
+  const openGuestRoadmap = async (guest) => {
+    setRoadmapModalUser({
+      mapData: guest.roadmap,
+      profile: guest.profile,
+      isGuest: true,
+    });
+    if (guest.roadmap.therapiesLoaded) return;
+
+    try {
+      setGuestTherapiesLoading(true);
+      const therapyData = await fetchMappedTherapies(guest.roadmap.payload);
+      const withTherapies = {
+        ...guest.roadmap,
+        aggregated_therapies: therapyData.aggregated_therapies || [],
+        therapiesLoaded: true,
+      };
+      setGuestRoadmapsList((list) =>
+        list.map((g) =>
+          g.id === guest.id ? { ...g, roadmap: withTherapies } : g,
+        ),
+      );
+      setRoadmapModalUser((current) =>
+        current?.mapData?.id === guest.id
+          ? { ...current, mapData: withTherapies }
+          : current,
+      );
+    } catch (err) {
+      console.error("Error loading guest recommendations:", err);
+      alert(`Couldn't load recommendations for this guest: ${err.message}`);
+    } finally {
+      setGuestTherapiesLoading(false);
     }
   };
 
@@ -3361,7 +3242,8 @@ const Dashboard = () => {
                 </p>
               </div>
 
-              {roadmapsList.length === 0 ? (
+              {roadmapsList.length === 0 &&
+              guestRoadmapsList.length === 0 ? (
                 <p className="text-gray-500 italic py-6 text-sm">
                   No clinical assessment roadmaps committed to database rows
                   registries.
@@ -3425,6 +3307,50 @@ const Dashboard = () => {
                           </tr>
                         );
                       })}
+                      {guestRoadmapsList.map((guest) => {
+                        const rawClassification =
+                          guest.roadmap.classification || "ND";
+                        return (
+                          <tr
+                            key={`guest-${guest.id}`}
+                            className="hover:bg-slate-50/80 transition"
+                          >
+                            <td className="py-4 px-6 font-semibold text-gray-900">
+                              <span className="flex items-center gap-2 flex-wrap">
+                                {guest.profile?.name || "Anonymous Guest"}
+                                <span
+                                  className="bg-slate-100 text-slate-500 border border-slate-200 text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full"
+                                  title="Verified email, no account yet"
+                                >
+                                  Guest
+                                </span>
+                              </span>
+                            </td>
+                            <td className="py-4 px-6 text-gray-500 font-medium">
+                              {guest.profile?.email || "No Email Provided"}
+                            </td>
+                            <td className="py-4 px-6 text-center">
+                              <span
+                                className={`inline-block font-semibold px-3 py-1 rounded-full text-xs uppercase ${
+                                  rawClassification === "NT"
+                                    ? "bg-amber-50 text-amber-700 border border-amber-200"
+                                    : "bg-blue-50 text-blue-700 border border-blue-200"
+                                }`}
+                              >
+                                {getClassificationText(rawClassification)}
+                              </span>
+                            </td>
+                            <td className="py-4 px-6 text-center">
+                              <button
+                                onClick={() => openGuestRoadmap(guest)}
+                                className="bg-brand-50 border border-brand-100 text-brand py-1.5 px-4 rounded-xl font-bold text-xs inline-flex items-center gap-1.5 hover:bg-brand-100 transition"
+                              >
+                                <FaClipboardList size={12} /> Recommendation
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -3451,13 +3377,14 @@ const Dashboard = () => {
                     <div className="flex items-center gap-2">
                       {/* Download PDF Button */}
                       <button
+                        disabled={guestTherapiesLoading}
                         onClick={() =>
                           generateRoadmapPdf(
                             roadmapModalUser.profile,
                             roadmapModalUser.mapData,
                           )
                         }
-                        className="bg-brand-50 hover:bg-brand-100 border border-brand-200 text-brand font-semibold text-xs py-2 px-3.5 rounded-xl transition flex items-center gap-1.5 shadow-xs cursor-pointer"
+                        className="bg-brand-50 hover:bg-brand-100 border border-brand-200 text-brand font-semibold text-xs py-2 px-3.5 rounded-xl transition flex items-center gap-1.5 shadow-xs disabled:opacity-50 cursor-pointer"
                         title="Export Report to Local PDF File"
                       >
                         <FaDownload size={12} />
@@ -3466,7 +3393,7 @@ const Dashboard = () => {
 
                       {/* Email PDF Button */}
                       <button
-                        disabled={isSendingEmail}
+                        disabled={isSendingEmail || guestTherapiesLoading}
                         onClick={() =>
                           emailRoadmapPdf(
                             roadmapModalUser.profile,
@@ -3496,9 +3423,17 @@ const Dashboard = () => {
                     <div className="bg-slate-50 border border-gray-100 rounded-2xl p-4 space-y-2">
                       <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-1">
                         <div>
-                          <h4 className="text-base font-bold text-gray-900">
+                          <h4 className="text-base font-bold text-gray-900 flex items-center gap-2 flex-wrap">
                             {roadmapModalUser.profile?.name ||
                               "Anonymous Guest"}
+                            {roadmapModalUser.isGuest && (
+                              <span
+                                className="bg-slate-100 text-slate-500 border border-slate-200 text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full"
+                                title="Verified email, no account yet"
+                              >
+                                Guest
+                              </span>
+                            )}
                           </h4>
                           <p className="text-xs text-gray-500 font-medium font-sans mt-0.5">
                             {roadmapModalUser.profile?.email ||
@@ -3661,13 +3596,15 @@ const Dashboard = () => {
                         </div>
                       ) : (
                         <p className="text-xs text-slate-400 italic text-center py-3 bg-slate-50 border border-slate-200/60 rounded-xl">
-                          No aggregated therapies provided for this profile.
+                          {guestTherapiesLoading
+                            ? "Loading recommendations..."
+                            : "No aggregated therapies provided for this profile."}
                         </p>
                       )}
                     </div>
 
-                    {/* Practitioner Assignment controls */}
-                    <div className="bg-slate-50 border border-slate-200/60 rounded-2xl p-4 mt-2 text-left space-y-2 w-full">
+                    {/* Practitioner Assignment controls — hidden for now */}
+                    {/* <div className="bg-slate-50 border border-slate-200/60 rounded-2xl p-4 mt-2 text-left space-y-2 w-full">
                       <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider">
                         Assign & Route Profile to Expert Practitioner Node
                         Ledger
@@ -3708,7 +3645,7 @@ const Dashboard = () => {
                             : "Send to Practitioner"}
                         </button>
                       </div>
-                    </div>
+                    </div> */}
                   </div>
                 </div>
               </div>

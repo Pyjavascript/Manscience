@@ -1,8 +1,8 @@
-import { Country, State } from "country-state-city";
+import { City, Country, State } from "country-state-city";
 
 // Shared by the roadmap details form and the profile edit pop-up
 
-// Order of the demographic screens. "location" asks age, country and state;
+// Order of the demographic screens. "location" asks age, country, state and city;
 // "contact" asks phone and email.
 export const DEMOGRAPHIC_STEPS = ["name", "gender", "location", "contact"];
 
@@ -17,6 +17,24 @@ export const getStateNames = (countryName) => {
   const country = ALL_COUNTRIES.find((c) => c.name === countryName);
   return country
     ? State.getStatesOfCountry(country.isoCode).map((s) => s.name)
+    : [];
+};
+
+// City names for a country and state name; empty when the package has none
+export const getCityNames = (countryName, stateName) => {
+  const country = ALL_COUNTRIES.find((c) => c.name === countryName);
+  if (!country || !stateName) return [];
+  const state = State.getStatesOfCountry(country.isoCode).find(
+    (s) => s.name === stateName,
+  );
+  return state
+    ? [
+        ...new Set(
+          City.getCitiesOfState(country.isoCode, state.isoCode).map(
+            (c) => c.name,
+          ),
+        ),
+      ]
     : [];
 };
 

@@ -1,8 +1,9 @@
 import { QUESTIONNAIRE } from "./constants.js";
 import {
-  classifyScreening,
+  buildRoadmapDataset,
   buildRoadmapPayload,
   buildRoadmapTurns,
+  getClassification,
 } from "./helpers.js";
 import {
   linkMyRoadmapSessions,
@@ -25,11 +26,18 @@ const copying = new Set();
 const copyToAccount = async (userId, s) => {
   const screening = s.screening_answers || [];
   const answers = s.domain_answers || {};
-  const dataset =
-    screening.length === QUESTIONNAIRE.length ? classifyScreening(screening) : [];
+  // A roadmap from before the current screening has fewer answers: it keeps
+  // its stored classification, and its answers aren't copied to history,
+  // as they don't match today's questions
+  const isCurrentScreening = screening.length === QUESTIONNAIRE.length;
+  const dataset = buildRoadmapDataset(screening);
+  const classification = getClassification(screening) || s.classification;
 
   // Must succeed, or the roadmap is retried next time
-  await submitRoadmap(buildRoadmapPayload(answers, dataset, userId), userId);
+  await submitRoadmap(
+    buildRoadmapPayload(answers, dataset, classification, userId),
+    userId,
+  );
 
   // Nice to have: failures are logged, not retried (a retry could save
   // chat turns twice)
@@ -38,11 +46,13 @@ const copyToAccount = async (userId, s) => {
       console.error("Failed to save profile details:", err),
     );
   }
-  await saveChatTurnsInOrder({
-    sessionId: s.id,
-    userId,
-    turns: buildRoadmapTurns(screening, dataset, answers),
-  }).catch((err) => console.error("Failed to copy roadmap to chat history:", err));
+  if (isCurrentScreening) {
+    await saveChatTurnsInOrder({
+      sessionId: s.id,
+      userId,
+      turns: buildRoadmapTurns(screening, dataset, answers),
+    }).catch((err) => console.error("Failed to copy roadmap to chat history:", err));
+  }
 
   await markRoadmapSessionSynced(s.id);
 };

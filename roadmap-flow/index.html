@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roadmap Flow</title>
+<style>
+  :root {
+    --bg: #faf6ef;
+    --surface: #ffffff;
+    --surface-2: #f3ebdf;
+    --ink: #2b1a10;
+    --muted: #7a6656;
+    --line: #e2d5c4;
+    --brand: #68270b;
+    --accent: #b77145;
+    --ok: #2f7d4f;
+    --ok-bg: #e3f2e8;
+    --warn: #a35a00;
+    --warn-bg: #fbeed9;
+    --bad: #b3261e;
+    --bad-bg: #fbe3e1;
+    --nd: #6b4fbb;
+    --nd-bg: #ece6fa;
+    --nt: #1f6f8b;
+    --nt-bg: #dff0f6;
+    --core: #b77145;
+    --core-bg: #f6e6da;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #17110d; --surface: #211913; --surface-2: #2b2119; --ink: #f4ebe1;
+      --muted: #b4a291; --line: #3c2f24; --brand: #f0c9a8; --accent: #d9915f;
+      --ok: #7fd3a0; --ok-bg: #1d3326; --warn: #f0b86a; --warn-bg: #3a2a14;
+      --bad: #f19b94; --bad-bg: #3d1e1b; --nd: #b8a5f0; --nd-bg: #2a2340;
+      --nt: #86cbe3; --nt-bg: #16303a; --core: #e0a27a; --core-bg: #3a281c;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #17110d; --surface: #211913; --surface-2: #2b2119; --ink: #f4ebe1;
+    --muted: #b4a291; --line: #3c2f24; --brand: #f0c9a8; --accent: #d9915f;
+    --ok: #7fd3a0; --ok-bg: #1d3326; --warn: #f0b86a; --warn-bg: #3a2a14;
+    --bad: #f19b94; --bad-bg: #3d1e1b; --nd: #b8a5f0; --nd-bg: #2a2340;
+    --nt: #86cbe3; --nt-bg: #16303a; --core: #e0a27a; --core-bg: #3a281c;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 980px; margin: 0 auto; padding: 40px 16px 80px; }
+  h1 { font-size: 30px; line-height: 1.2; margin: 0 0 8px; color: var(--brand); letter-spacing: -0.02em; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 0 0 14px; }
+  h3 { font-size: 16px; margin: 0 0 6px; }
+  p { margin: 0 0 8px; }
+  .lede { color: var(--muted); max-width: 680px; margin-bottom: 24px; }
+  code { font: 12.5px/1.4 ui-monospace, "Cascadia Code", Consolas, monospace; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 36px; }
+  .tag { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; white-space: nowrap; }
+  .t-browser { background: var(--core-bg); color: var(--core); }
+  .t-supa { background: var(--ok-bg); color: var(--ok); }
+  .t-py { background: var(--nt-bg); color: var(--nt); }
+  .t-ok { background: var(--ok-bg); color: var(--ok); }
+  .t-warn { background: var(--warn-bg); color: var(--warn); }
+  .t-bad { background: var(--bad-bg); color: var(--bad); }
+
+  /* The flow: a vertical spine of numbered stages */
+  .flow { position: relative; padding-left: 44px; }
+  .flow::before { content: ""; position: absolute; left: 15px; top: 8px; bottom: 8px; width: 2px; background: var(--line); }
+  .stage { position: relative; margin-bottom: 28px; }
+  .stage > .num {
+    position: absolute; left: -44px; top: 0; width: 32px; height: 32px; border-radius: 50%;
+    background: var(--accent); color: #fff; font-weight: 700; font-size: 14px;
+    display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 5px var(--bg);
+  }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 18px 20px; }
+  .card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 8px; }
+  .card-head h3 { margin: 0; }
+  .note { font-size: 13px; color: var(--muted); }
+
+  .qs { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 10px; margin-top: 12px; }
+  .q { background: var(--surface-2); border-radius: 12px; padding: 10px 12px; font-size: 13.5px; }
+  .q b { color: var(--brand); margin-right: 4px; }
+  .q .use { display: block; margin-top: 4px; font-size: 12px; color: var(--muted); }
+  .q.key { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+  /* Routing decision */
+  .decision { display: flex; justify-content: center; margin: 4px 0 14px; }
+  .diamond {
+    background: var(--brand); color: var(--bg); padding: 12px 22px; border-radius: 12px;
+    font-weight: 600; font-size: 14px; text-align: center; max-width: 460px;
+  }
+  .branches { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  @media (max-width: 720px) { .branches { grid-template-columns: 1fr; } }
+  .branch { border-radius: 14px; padding: 14px; border: 1px solid var(--line); background: var(--surface); }
+  .branch .when { font-size: 12.5px; color: var(--muted); margin-bottom: 8px; }
+  .stack { display: flex; flex-direction: column; gap: 6px; }
+  .block { border-radius: 8px; padding: 6px 10px; font-size: 13px; font-weight: 600; display: flex; justify-content: space-between; gap: 8px; }
+  .b-core { background: var(--core-bg); color: var(--core); }
+  .b-nd { background: var(--nd-bg); color: var(--nd); }
+  .b-nt { background: var(--nt-bg); color: var(--nt); }
+  .total { margin-top: 8px; font-size: 13px; font-weight: 700; }
+
+  .domains { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px; margin-top: 12px; }
+  .dlist { border-radius: 12px; padding: 12px 14px; font-size: 13px; }
+  .dlist ul { margin: 6px 0 0; padding-left: 18px; }
+  .dlist.core { background: var(--core-bg); }
+  .dlist.nd { background: var(--nd-bg); }
+  .dlist.nt { background: var(--nt-bg); }
+  .dlist h4 { margin: 0; font-size: 13px; }
+
+  .formula { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin-top: 12px; }
+  .formula div { background: var(--surface-2); border-radius: 12px; padding: 10px 12px; font-size: 13px; }
+  .formula strong { display: block; color: var(--brand); font-size: 14px; }
+
+  .pipe { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; }
+  .pipe span.step { background: var(--surface-2); border-radius: 8px; padding: 6px 10px; font-size: 12.5px; font-weight: 600; }
+  .pipe span.arrow { color: var(--muted); }
+
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+  @media (max-width: 720px) { .split { grid-template-columns: 1fr; } }
+  .api { border: 1px dashed var(--line); border-radius: 12px; padding: 12px 14px; font-size: 13.5px; }
+
+  /* Compatibility table */
+  .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { background: var(--surface-2); font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+  tr:last-child td { border-bottom: 0; }
+  td.miss { color: var(--bad); }
+  section.block-sec { margin-top: 44px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Roadmap flow</h1>
+  <p class="lede">From the first screening question to the therapies on the dashboard: what the user sees, what the code decides at each step, and where the Python backend comes in.</p>
+
+  <div class="legend">
+    <span class="tag t-browser">Browser (React)</span>
+    <span class="tag t-supa">Supabase</span>
+    <span class="tag t-py">Python backend</span>
+    <span class="tag t-ok">Works</span>
+    <span class="tag t-warn">Works, with a gap</span>
+    <span class="tag t-bad">Needs a fix</span>
+  </div>
+
+  <div class="flow">
+
+    <!-- 1. Screening -->
+    <div class="stage">
+      <div class="num">1</div>
+      <div class="card">
+        <div class="card-head"><h3>Screening: 6 questions, one per screen</h3><span class="tag t-browser">Browser</span></div>
+        <p class="note">Same card UI for every question. The answer area has a fixed height, so the counter and heading never move. Progress is kept in the browser and saved to Supabase as the user goes (<code>save_roadmap_progress</code>).</p>
+        <div class="qs">
+          <div class="q"><b>S1</b>Who are you filling this in for?<span class="use">Myself · My child · Another. Saved only.</span></div>
+          <div class="q key"><b>S2</b>How old are they?<span class="use">Slider 1–60+. Under 18 → child wording. Routing.</span></div>
+          <div class="q key"><b>S3</b>What would you most like help with?<span class="use">15 tick options, none is fine. Routing.</span></div>
+          <div class="q"><b>S4</b>When did you first begin noticing these difficulties?<span class="use">Early Childhood · Started Recently · Not Sure. Saved only.</span></div>
+          <div class="q"><b>S5</b>Do these challenges occur across different settings?<span class="use">Yes · No · Not Sure. Saved only.</span></div>
+          <div class="q"><b>S6</b>Has a professional mentioned autism, ADHD, dyslexia…?<span class="use">Yes (with a text box) · No. Saved only.</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. Routing -->
+    <div class="stage">
+      <div class="num">2</div>
+      <div class="card">
+        <div class="card-head"><h3>Routing: which questions come next</h3><span class="tag t-browser">Browser</span></div>
+        <p class="note">S3's 15 options are two groups: 7 developmental and 8 wellbeing. Count the ticks in each.</p>
+        <div class="decision"><div class="diamond">Developmental ticks ≥ wellbeing ticks?<br><span style="font-weight:400;font-size:12.5px">A tie or nothing ticked counts as yes</span></div></div>
+        <div class="branches">
+          <div class="branch">
+            <div class="when"><b>Yes → ND</b> · any age</div>
+            <div class="stack">
+              <div class="block b-core"><span>Core</span><span>8 domains · 24 Q</span></div>
+              <div class="block b-nd"><span>ND module</span><span>7 domains · 21 Q</span></div>
+            </div>
+            <div class="total">45 questions</div>
+          </div>
+          <div class="branch">
+            <div class="when"><b>No → NT</b> · age 18+</div>
+            <div class="stack">
+              <div class="block b-core"><span>Core</span><span>8 domains · 24 Q</span></div>
+              <div class="block b-nt"><span>NT module</span><span>3 domains · 9 Q</span></div>
+            </div>
+            <div class="total">33 questions</div>
+          </div>
+          <div class="branch">
+            <div class="when"><b>No → NT</b> · under 18</div>
+            <div class="stack">
+              <div class="block b-core"><span>Core only</span><span>8 domains · 24 Q</span></div>
+            </div>
+            <div class="total">24 questions <span class="note">(NT module is adults only)</span></div>
+          </div>
+        </div>
+        <p class="note" style="margin-top:12px">Under 18, every question uses the sheet's child wording (a parent answers); 18 and over uses the adult wording. Core always comes first, then the module in the sheet's order.</p>
+      </div>
+    </div>
+
+    <!-- 3. Scoring -->
+    <div class="stage">
+      <div class="num">3</div>
+      <div class="card">
+        <div class="card-head"><h3>Rating: 1–5 for each question</h3><span class="tag t-browser">Browser</span></div>
+        <p class="note">One domain at a time. The screen shows only the domain name, its questions and the 1–5 buttons; nothing says Core, ND or NT.</p>
+        <div class="domains">
+          <div class="dlist core"><h4>Core (everyone)</h4><ul><li>Attention &amp; focus</li><li>Memory &amp; processing</li><li>Executive function</li><li>Motor &amp; coordination</li><li>Mood &amp; emotional regulation</li><li>Anxiety &amp; stress</li><li>Sleep</li><li>Energy &amp; daily function</li></ul></div>
+          <div class="dlist nd"><h4>ND module</h4><ul><li>Sensory processing</li><li>Auditory &amp; language</li><li>Academic &amp; learning</li><li>Body awareness</li><li>Behaviour</li><li>Social</li><li>Gut health</li></ul></div>
+          <div class="dlist nt"><h4>NT module (adults)</h4><ul><li>Trauma</li><li>Pain</li><li>Stress load</li></ul></div>
+        </div>
+        <div class="formula">
+          <div><strong>Domain score</strong>sum of ratings ÷ (questions × 5), as a %</div>
+          <div><strong>70% and up</strong>High</div>
+          <div><strong>40–69%</strong>Moderate</div>
+          <div><strong>Under 40%</strong>Low</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4. Details + email -->
+    <div class="stage">
+      <div class="num">4</div>
+      <div class="card">
+        <div class="card-head"><h3>Thank you → details → email code</h3><span class="tag t-browser">Browser</span><span class="tag t-supa">Supabase</span></div>
+        <p class="note">Name, gender, age, location, phone and email. A 6-digit code is emailed (<code>send-email-otp</code>). Entering it runs <code>verify-email-otp</code>, which checks the code and saves the finished roadmap to <code>roadmap_sessions</code> as completed, all without signing in.</p>
+        <div class="pipe">
+          <span class="step">screening answers</span><span class="arrow">+</span>
+          <span class="step">ratings by domain</span><span class="arrow">+</span>
+          <span class="step">classification ND / NT</span><span class="arrow">+</span>
+          <span class="step">details</span><span class="arrow">→</span>
+          <span class="step">roadmap_sessions</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 5. Plan -->
+    <div class="stage">
+      <div class="num">5</div>
+      <div class="card">
+        <div class="card-head"><h3>Plan preview → subscription cards</h3><span class="tag t-browser">Browser</span></div>
+        <p class="note">The browser's saved progress is cleared, so the next visit starts a new roadmap. Nothing has reached the Python backend yet.</p>
+      </div>
+    </div>
+
+    <!-- 6. Sign in + backend -->
+    <div class="stage">
+      <div class="num">6</div>
+      <div class="card">
+        <div class="card-head"><h3>Sign in → roadmap sent to the backend</h3><span class="tag t-supa">Supabase</span><span class="tag t-py">Python backend</span></div>
+        <p class="note">When someone signs in with the verified email, <code>linkGuestRoadmaps</code> attaches the roadmap to their account and sends it on. Body: <code>{ user_id, Classification: "ND"|"NT", score: [{ domain, domain_type, Score, Severity }] }</code>.</p>
+        <div class="split">
+          <div class="api">
+            <div class="card-head"><b>POST /roadmap/submit</b><span class="tag t-ok">Works</span></div>
+            <div class="pipe">
+              <span class="step">validate</span><span class="arrow">→</span>
+              <span class="step">keep High / Moderate</span><span class="arrow">→</span>
+              <span class="step">save to user_roadmap_results</span>
+            </div>
+          </div>
+          <div class="api">
+            <div class="card-head"><b>POST /roadmap/mapped-therapies</b><span class="tag t-bad">Needs a fix</span></div>
+            <div class="pipe">
+              <span class="step">keep High / Moderate</span><span class="arrow">→</span>
+              <span class="step">look up domain in ND or NT workbook</span><span class="arrow">→</span>
+              <span class="step">therapies, de-duplicated</span>
+            </div>
+            <p class="note" style="margin-top:8px">A domain missing from the workbook is dropped without any error. Most new domain names are missing (see below).</p>
+          </div>
+        </div>
+        <p class="note" style="margin-top:12px">The browser then merges the therapies into the same <code>user_roadmap_results</code> row, which the dashboard and PDF read.</p>
+      </div>
+    </div>
+
+    <!-- 7. Chat -->
+    <div class="stage">
+      <div class="num">7</div>
+      <div class="card">
+        <div class="card-head"><h3>Manasi chat reads the roadmap</h3><span class="tag t-py">Python backend</span><span class="tag t-bad">Needs a fix</span></div>
+        <p class="note"><code>/chat</code> is meant to add the user's roadmap scores to the prompt. It looks the roadmap up by <code>session_id</code>, but roadmaps are stored by <code>user_id</code>, so it never finds one. This bug predates the new questions.</p>
+      </div>
+    </div>
+  </div>
+
+  <section class="block-sec">
+    <h2>Does each new domain get therapies?</h2>
+    <p class="note" style="margin-bottom:12px">Checked against <code>data/roadmap/Neurodivergent_map.xlsx</code> and <code>Neurotypical_map.xlsx</code> in the backend. Matching ignores case, spacing and the "A." prefix, nothing else.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Domain sent</th><th>Asked of</th><th>ND workbook has</th><th>NT workbook has</th></tr></thead>
+        <tbody>
+          <tr><td>Attention &amp; focus</td><td>Everyone</td><td class="miss">—</td><td class="miss">Attention &amp; Concentration</td></tr>
+          <tr><td>Memory &amp; processing</td><td>Everyone</td><td class="miss">— (has Cognitive Function)</td><td>✓ Memory &amp; Processing</td></tr>
+          <tr><td>Executive function</td><td>Everyone</td><td class="miss">—</td><td>✓ Executive Function</td></tr>
+          <tr><td>Motor &amp; coordination</td><td>Everyone</td><td class="miss">Motor Planning &amp; Coordination</td><td class="miss">Motor Function &amp; Coordination</td></tr>
+          <tr><td>Mood &amp; emotional regulation</td><td>Everyone</td><td class="miss">Emotional Regulation</td><td class="miss">Mood &amp; Emotional Wellbeing</td></tr>
+          <tr><td>Anxiety &amp; stress</td><td>Everyone</td><td class="miss">—</td><td>✓ Anxiety &amp; Stress</td></tr>
+          <tr><td>Sleep</td><td>Everyone</td><td class="miss">—</td><td>✓ Sleep</td></tr>
+          <tr><td>Energy &amp; daily function</td><td>Everyone</td><td class="miss">—</td><td class="miss">Energy, Fatigue &amp; Daily Function</td></tr>
+          <tr><td>Sensory processing</td><td>ND</td><td>✓ Sensory Processing</td><td></td></tr>
+          <tr><td>Auditory &amp; language</td><td>ND</td><td>✓ Auditory &amp; Language</td><td></td></tr>
+          <tr><td>Academic &amp; learning</td><td>ND</td><td>✓ Academic &amp; Learning</td><td></td></tr>
+          <tr><td>Body awareness</td><td>ND</td><td class="miss">Body Awareness &amp; Skills</td><td></td></tr>
+          <tr><td>Behaviour</td><td>ND</td><td class="miss">Behaviour &amp; Self-Regulation</td><td></td></tr>
+          <tr><td>Social</td><td>ND</td><td class="miss">—</td><td></td></tr>
+          <tr><td>Gut health</td><td>ND</td><td class="miss">General Health &amp; Foundations</td><td></td></tr>
+          <tr><td>Trauma</td><td>NT adults</td><td></td><td class="miss">Trauma Responses</td></tr>
+          <tr><td>Pain</td><td>NT adults</td><td></td><td class="miss">Pain &amp; Physical Regulation</td></tr>
+          <tr><td>Stress load</td><td>NT adults</td><td></td><td class="miss">—</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note" style="margin-top:10px">Red = no match today, so that domain gets no therapies. Where a similar row exists, it's shown: renaming it to the new name fixes the match. "—" means the workbook has no row for it, so therapies need to be added.</p>
+  </section>
+</main>
+</body>
+</html>

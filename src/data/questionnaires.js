@@ -1,231 +1,360 @@
-export const NEUROTYPICAL_SET = [
+// Roadmap rating questions, from the questionnaire sheet (Core, ND Module,
+// NT Module). Every question has an adult wording and, where the sheet has
+// one, a child wording that a parent answers. Each user gets the core
+// questions first, then one module (see buildRoadmapDataset in helpers.js).
+// `type` is sent to the roadmap backend as each domain's domain_type.
+
+export const CORE_DOMAINS = [
   {
-    domain: "Attention & Concentration",
+    domain: "Attention & focus",
     type: "Spine",
     questions: [
-      "I find it hard to concentrate or stay focused on a task",
-      "My mind feels foggy or unclear ('brain fog')",
-      "I am easily distracted and lose my place in what I'm doing",
-      "I struggle to focus when tired or after mental effort",
-      "I can't sustain attention as long as I used to.",
+      {
+        id: "C01",
+        adult: "I find it hard to concentrate or stay focused on a task",
+        child: "Finds it hard to stay focused on a task or activity",
+      },
+      {
+        id: "C02",
+        adult: "I am easily distracted and lose my place in what I'm doing",
+        child: "Is easily distracted and loses track of what they were doing",
+      },
+      {
+        id: "C04",
+        adult: "I start tasks but struggle to finish them",
+        child: "Starts tasks but struggles to finish them",
+      },
     ],
   },
   {
-    domain: "Memory & Processing",
+    domain: "Memory & processing",
     type: "Spine",
     questions: [
-      "I forget recent events, names, or where I put things",
-      "I take longer to process or understand information",
-      "I lose my train of thought mid-sentence",
-      "I forget appointments or what I intended to do",
-      "I have to rely on notes/reminders much more than before",
+      {
+        id: "C05",
+        adult: "I forget recent events, names or where I put things",
+        child: "Forgets recent events, names or where they put things",
+      },
+      {
+        id: "C06",
+        adult: "I struggle to hold information in mind (instructions, numbers)",
+        child: "Struggles to hold information in mind (instructions, mental maths)",
+      },
+      {
+        id: "C07",
+        adult: "I take longer to process or understand information",
+        child: "Takes longer than others their age to process or understand information",
+      },
     ],
   },
   {
-    domain: "Executive Function",
+    domain: "Executive function",
     type: "Spine",
     questions: [
-      "I find it hard to plan, organise, or prioritise tasks",
-      "I struggle to start tasks even when I want to",
-      "I have difficulty finding the right words when speaking",
-      "I find decision-making harder than I used to",
-      "I have trouble multitasking or switching between tasks",
+      {
+        id: "C09",
+        adult: "I find it hard to plan, organise or prioritise tasks",
+        child: "Finds it hard to plan or organise tasks (homework, getting ready)",
+      },
+      {
+        id: "C10",
+        adult: "I struggle to start tasks even when I want to",
+        child: "Struggles to get started on tasks, even ones they want to do",
+      },
+      {
+        id: "C11",
+        adult: "I have trouble switching between tasks or coping with changes to plans",
+        child: "Has trouble switching between activities or coping with changes to routine",
+      },
     ],
   },
   {
-    domain: "Motor Function & Coordination",
+    domain: "Motor & coordination",
     type: "Spine",
     questions: [
-      "I have weakness, stiffness, or reduced control on one/both sides",
-      "My balance or steadiness is affected",
-      "Fine-motor tasks (writing, buttons, utensils) are difficult",
-      "My coordination or walking has changed",
-      "I tire physically much faster than before",
+      {
+        id: "C13",
+        adult: "Fine-motor tasks (writing, buttons, utensils) are difficult for me",
+        child: "Finds fine-motor tasks hard (buttons, laces, cutlery, scissors)",
+      },
+      {
+        id: "C14",
+        adult: "My balance or steadiness is affected",
+        child: "Has poor balance (standing still or moving on uneven ground)",
+      },
+      {
+        id: "C15",
+        adult: "My coordination or walking feels clumsy or has changed",
+        child: "Is clumsy — bumps into things, trips or drops items often",
+      },
     ],
   },
   {
-    domain: "Mood & Emotional Wellbeing",
+    domain: "Mood & emotional regulation",
     type: "Complementary",
     questions: [
-      "I feel low, sad, or down most of the day",
-      "I've lost interest or pleasure in things I used to enjoy",
-      "I feel hopeless or that things won't improve",
-      "I feel worthless, guilty, or a burden to others",
-      "My motivation and energy for daily life are very low",
+      {
+        id: "C17",
+        adult: "I feel low, sad or down most of the day",
+        child: "Seems low, sad or down much of the time",
+      },
+      {
+        id: "C19",
+        adult: "I feel hopeless or that things won't improve",
+        child: 'Says things like "nothing will get better" or "I\'m no good"',
+      },
+      {
+        id: "C20",
+        adult: "My emotional reactions are big and hard to calm",
+        child: "Has big emotional reactions (meltdowns) that are hard to calm",
+      },
     ],
   },
   {
-    domain: " Anxiety & Stress",
+    domain: "Anxiety & stress",
     type: "Complementary",
     questions: [
-      "I feel anxious, worried, or on edge",
-      "I find it hard to relax or switch off",
-      "I feel physical stress symptoms (racing heart, tension, breathlessness)",
-      "I worry excessively about everyday things",
-      "Stress feels overwhelming or hard to manage",
+      {
+        id: "C22",
+        adult: "I feel anxious, worried or on edge",
+        child: "Seems anxious, worried or fearful",
+      },
+      {
+        id: "C24",
+        adult: "I worry excessively about everyday things",
+        child: "Worries a lot about everyday things or new situations",
+      },
+      {
+        id: "C25",
+        adult: "I feel physical stress symptoms (racing heart, tension, breathlessness)",
+        child: "Complains of stomach aches, headaches or tension when stressed",
+      },
     ],
   },
   {
-    domain: " Trauma Responses",
+    domain: "Sleep",
     type: "Complementary",
     questions: [
-      "I have unwanted, intrusive memories of a distressing event",
-      "I have flashbacks or nightmares about it",
-      "I feel on guard, jumpy, or easily startled",
-      "I avoid reminders of what happened",
-      "I feel emotionally numb or detached",
+      {
+        id: "C26",
+        adult: "I have trouble falling asleep",
+        child: "Has trouble falling asleep",
+      },
+      {
+        id: "C27",
+        adult: "I wake often or can't stay asleep",
+        child: "Wakes often in the night",
+      },
+      {
+        id: "C29",
+        adult: "Poor sleep affects my daytime functioning",
+        child: "Is tired or irritable in the day because of poor sleep",
+      },
     ],
   },
   {
-    domain: " Sleep",
+    domain: "Energy & daily function",
     type: "Complementary",
     questions: [
-      "I have trouble falling asleep",
-      "I wake frequently or can't stay asleep",
-      "I wake too early and can't get back to sleep",
-      "I feel unrefreshed or tired even after sleeping",
-      "Poor sleep affects my daytime functioning",
-    ],
-  },
-  {
-    domain: " Pain & Physical Regulation",
-    type: "Complementary",
-    questions: [
-      " I experience ongoing or recurring physical pain",
-      "Pain interferes with my daily activities",
-      "Pain disturbs my sleep or concentration",
-      "I feel muscle tension or bodily discomfort much of the time",
-      "Pain affects my mood or stress levels",
-    ],
-  },
-  {
-    domain: " Energy, Fatigue & Daily Function",
-    type: "Complementary",
-    questions: [
-      "I feel persistently fatigued or low on energy",
-      "I need to rest much more than before",
-      "Daily tasks (work, chores, self-care) feel harder to manage",
-      "I've reduced my activities or responsibilities because of how I feel",
-      "I feel less independent than I'd like to be",
+      {
+        id: "C30",
+        adult: "I feel persistently fatigued or low on energy",
+        child: "Has low energy or stamina",
+      },
+      {
+        id: "C32",
+        adult: "Daily tasks (work, chores, self-care) feel hard to manage",
+        child: "Finds age-appropriate self-care hard (dressing, teeth, toileting)",
+      },
+      {
+        id: "C33",
+        adult: "I feel restless or unable to settle",
+        child: "Is constantly restless or unable to settle",
+      },
     ],
   },
 ];
 
-export const NEURODIVERGENT_SET = [
+export const ND_DOMAINS = [
   {
-    domain: " Sensory Processing",
+    domain: "Sensory processing",
     type: "Spine",
     questions: [
-      "Covers ears or gets overwhelmed by everyday sounds (vacuum, crowds, hand dryers)",
-      "Bothered by clothing textures, tags, seams, or certain food textures",
-      "Difficulty handling foods of mixed or variable textures",
-      "Seeks intense input - spinning, crashing, deep pressure, touching everything",
-      "Distressed by bright lights, busy visuals, or unexpected touch",
-      "Under-responsive to pain, heat, cold, or pressure (doesn't notice/react)",
+      {
+        id: "N01",
+        adult: "Everyday sounds, bright lights or busy places overwhelm me",
+        child: "Covers ears or gets overwhelmed by everyday sounds, lights or crowds",
+      },
+      {
+        id: "N03",
+        adult: "I seek intense sensations (movement, deep pressure, touching things)",
+        child: "Seeks intense input — spinning, crashing, deep pressure, touching everything",
+      },
+      {
+        id: "N04",
+        adult: "I don't notice pain, heat, cold or pressure the way others do",
+        child: "Is under-responsive to pain, heat, cold or pressure",
+      },
     ],
   },
   {
-    domain: " Auditory & Language Processing",
+    domain: "Auditory & language",
     type: "Spine",
     questions: [
-      "Needs instructions repeated or seems to 'not hear' in noisy settings",
-      "Struggles to follow multi-step spoken directions",
-      "Slow to respond, or attention drifts off the speaker while listening",
-      "Poor prosody - flat or off rhythm, intonation, expression in speech",
-      "Speaks too loudly or too quietly for the situation",
-      "Speech not yet smooth/fluent; difficulty initiating or sequencing sentences",
+      {
+        id: "N05",
+        adult: "I need instructions repeated, especially in noisy places",
+        child: "Needs instructions repeated or seems not to hear in noisy settings",
+      },
+      {
+        id: "N07",
+        adult: "People say my voice is too loud, too quiet or flat",
+        child: "Speaks too loudly or quietly, or with flat, off-rhythm expression",
+      },
+      {
+        id: "N08",
+        adult: "I find it hard to put my thoughts into smooth sentences",
+        child: "Speech is not yet smooth; has difficulty starting or sequencing sentences",
+      },
     ],
   },
   {
-    domain: " Cognitive Function & Processing",
+    domain: "Academic & learning",
     type: "Spine",
     questions: [
-      "Difficulty paying attention or stays focused only briefly",
-      "Easily distracted; mind 'going on simultaneously' affects following through",
-      "Struggles to hold information in mind (instructions, mental maths)",
-      "Difficulty planning, organising, or starting and finishing tasks",
-      "Trouble shifting between activities or coping with routine changes",
+      {
+        id: "N09",
+        adult: "Reading is slow or effortful for me",
+        child: "Has trouble learning to read (slow, effortful, below age level)",
+      },
+      {
+        id: "N11",
+        adult: "I struggle with numbers, calculations or budgets",
+        child: "Struggles with numbers, counting or basic maths",
+      },
+      {
+        id: "N12",
+        adult: "Writing or handwriting is slow, messy or tiring for me",
+        child: "Writing, copying from the board or handwriting is slow, messy or tiring",
+      },
     ],
   },
   {
-    domain: " Academic & Learning",
+    domain: "Body awareness",
     type: "Spine",
     questions: [
-      "Trouble learning to read (slow, effortful, below age level)",
-      "Difficulty with spelling or recognising familiar words",
-      "Struggles with numbers, counting, or basic maths (dyscalculia signs)",
-      "Trouble writing, copying from a board, or taking notes",
-      "Awkward pen/pencil grip; handwriting messy, slow, or tiring (dysgraphia signs)",
+      {
+        id: "N13",
+        adult: "I don't notice hunger, thirst, temperature or toilet needs until late",
+        child: "Doesn't sense hunger, thirst, temperature or toilet needs",
+      },
+      {
+        id: "N14",
+        adult: "I can't judge my body's position without looking",
+        child: "Can't judge body position without looking",
+      },
+      {
+        id: "N15",
+        adult: "Crossing the midline is hard for me (e.g. jumping jacks, drawing an X)",
+        child: "Has difficulty crossing the midline (right hand to left knee, jumping jacks, drawing an X)",
+      },
     ],
   },
   {
-    domain: " Motor Planning & Coordination",
-    type: "Spine",
-    questions: [
-      "Clumsy - bumps into things, trips, drops items often",
-      "Difficulty with fine-motor tasks (buttons, laces, cutlery, scissors)",
-      "Struggles to learn new physical sequences (bike, dance, sports)",
-      "Difficulty catching/throwing a ball; lateralisation not established",
-      "Trouble reading an analogue clock",
-    ],
-  },
-  {
-    domain: " Body Awareness & Skills",
-    type: "Spine",
-    questions: [
-      "Poor interoception - doesn't sense hunger, thirst, temperature, or toile needs",
-      "Poor proprioception - can't judge body position without looking",
-      "Poor static balance (standing still, one leg)",
-      "Poor dynamic balance (moving, on uneven ground)",
-      "Difficulty crossing the midline (right hand to left knee, jumping jacks, drawin an X)",
-      "Difficulty with age-appropriate self-care (dressing, teeth, toileting)",
-    ],
-  },
-  {
-    domain:
-      " Behaviour & Self-Regulation", //  Behaviour & Self-Regulation , Social Interaction & Communication 
+    domain: "Behaviour",
     type: "Complementary",
     questions: [
-      "Repetitive movements or sounds (flapping, rocking, tics, throat-clearing)",
-      "Strong need for sameness; intense reaction when routines change",
-      "Impulsive - acts without thinking, interrupts, struggles to wait",
-      "Intense, narrow interests that are hard to redirect",
-      "Difficulty with transitions or stopping a preferred activity",
-     
+      {
+        id: "N17",
+        adult: "I make repetitive movements or sounds (rocking, tapping, tics)",
+        child: "Makes repetitive movements or sounds (flapping, rocking, tics, throat-clearing)",
+      },
+      {
+        id: "N18",
+        adult: "I need sameness and react strongly when routines change",
+        child: "Has a strong need for sameness; reacts intensely when routines change",
+      },
+      {
+        id: "N19",
+        adult: "I act without thinking, interrupt or struggle to wait",
+        child: "Is impulsive — acts without thinking, interrupts, struggles to wait",
+      },
     ],
   },
   {
-    domain: " Emotional Regulation",
+    domain: "Social",
     type: "Complementary",
     questions: [
-      "Big emotional reactions that are hard to calm (meltdowns for age)",
-      "Highly reactive - small triggers cause large responses",
-      "Easily frustrated, gives up quickly, low tolerance for difficulty",
-      "Anxious, worried, or fearful in new or everyday situations",
-      "Low self-awareness of own actions or of body signals of emotion",
-      "Difficulty recognising or naming their own emotions",
+      {
+        id: "N21",
+        adult: "I find it hard to make or keep friends",
+        child: "Has difficulty making or keeping friends with same-age peers",
+      },
+      {
+        id: "N22",
+        adult: "I use limited eye contact, facial expression or gesture",
+        child: "Uses limited eye contact, facial expression or gesture",
+      },
+      {
+        id: "N23",
+        adult: "I struggle to read others' feelings, tone or social cues",
+        child: "Struggles to read others' feelings, tone or social cues",
+      },
     ],
   },
-  // {
-  //   domain: " Social Interaction & Communication",
-  //   type:'Complementary',
-  //   questions: [
-  //     "Difficulty making or keeping friends with same-age peers",
-  //     "Limited eye contact, facial expression, or gesture use",
-  //     "Struggles to read others' feelings, tone, or social cues",
-  //     "Difficulty with turn-taking conversation; rarely initiates",
-  //     "Doesn't ask questions to explore or find out about things",
-  //   ],
-  // },
   {
-    domain: "General Health & Foundations", // General Health & Foundations ,  gut health
+    domain: "Gut health",
     type: "Complementary",
     questions: [
-      "Gut issues - constipation, bloating, pain, or food sensitivities",
-      "Eczema, asthma, or allergies",
-      "Trouble falling/staying asleep, or daytime tiredness",
-      "Restricted or very selective eating",
-      "Low energy/stamina, or constant restlessness",
+      {
+        id: "N25",
+        adult: "I have constipation, diarrhoea or irregular bowel movements",
+        child: "Has constipation, diarrhoea or irregular bowel movements",
+      },
+      {
+        id: "N26",
+        adult: "I have bloating, wind or tummy pain",
+        child: "Has bloating, wind or tummy pain",
+      },
+      {
+        id: "N28",
+        adult: "I eat a very limited range of foods",
+        child: "Eats a very restricted or selective range of foods",
+      },
+    ],
+  },
+];
+
+// Adults only: the sheet has no child wording for this module
+export const NT_DOMAINS = [
+  {
+    domain: "Trauma",
+    type: "Complementary",
+    questions: [
+      { id: "T01", adult: "I have unwanted, intrusive memories of a distressing event" },
+      { id: "T02", adult: "I have flashbacks or nightmares about it" },
+      { id: "T04", adult: "I avoid reminders of what happened" },
+    ],
+  },
+  {
+    domain: "Pain",
+    type: "Complementary",
+    questions: [
+      { id: "T06", adult: "I experience ongoing or recurring physical pain" },
+      { id: "T07", adult: "Pain interferes with my daily activities" },
+      { id: "T08", adult: "Pain disturbs my sleep or concentration" },
+    ],
+  },
+  {
+    domain: "Stress load",
+    type: "Complementary",
+    questions: [
+      { id: "T11", adult: "Stress feels overwhelming or hard to manage" },
+      {
+        id: "T12",
+        adult: "I have more demands on me than I can handle (work, caregiving, money)",
+      },
+      { id: "T13", adult: "I feel burnt out or emotionally exhausted" },
     ],
   },
 ];

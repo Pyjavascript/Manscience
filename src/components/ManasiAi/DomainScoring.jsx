@@ -27,7 +27,10 @@ const px = (value) => parseFloat(value) || 0;
 // smallest gaps between them are taken out of the screen height, plus the card
 // height and the gap between cards. Short screens show fewer rows instead of
 // scrolling; on mobile the cards shrink first, to keep 3 rows in view.
-const useCardLayout = () => {
+// Rows never exceed `questionCount`, so a domain with fewer questions than
+// would fit gets its spare height as card gap (up to the full 14px) instead
+// of space for rows that aren't there.
+const useCardLayout = (questionCount) => {
   const mainRef = useRef(null);
   const headerRef = useRef(null);
   const topSpacerRef = useRef(null);
@@ -63,14 +66,16 @@ const useCardLayout = () => {
 
       const isMd = window.matchMedia(MD_QUERY).matches;
       let cardHeight = isMd ? MD_CARD_HEIGHT : CARD_HEIGHT;
-      let rows = Math.min(MAX_VISIBLE_ROWS, Math.max(1, rowsThatFit(cardHeight)));
+      const maxRows = Math.max(1, Math.min(MAX_VISIBLE_ROWS, questionCount));
+      const minMobileRows = Math.min(MIN_MOBILE_ROWS, maxRows);
+      let rows = Math.min(maxRows, Math.max(1, rowsThatFit(cardHeight)));
 
       if (
         !isMd &&
-        rows < MIN_MOBILE_ROWS &&
-        rowsThatFit(MIN_CARD_HEIGHT) >= MIN_MOBILE_ROWS
+        rows < minMobileRows &&
+        rowsThatFit(MIN_CARD_HEIGHT) >= minMobileRows
       ) {
-        rows = MIN_MOBILE_ROWS;
+        rows = minMobileRows;
         cardHeight = Math.floor(
           (available - (rows - 1) * MIN_CARD_GAP) / rows,
         );
@@ -100,7 +105,7 @@ const useCardLayout = () => {
     observer.observe(main);
     observer.observe(header);
     return () => observer.disconnect();
-  }, []);
+  }, [questionCount]);
 
   return {
     mainRef,
@@ -135,7 +140,7 @@ const DomainScoring = ({ scoringState, onRatingSelect, scrollRef }) => {
     rows,
     cardHeight,
     cardGap,
-  } = useCardLayout();
+  } = useCardLayout(activeDomain.questions.length);
   const rowHeight = cardHeight + cardGap;
   const visibleCount = Math.min(rows, activeDomain.questions.length);
   const topIndex = getQuestionWindowStart(

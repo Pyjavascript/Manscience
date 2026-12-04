@@ -9,9 +9,10 @@ import {
   MALE_IMAGE_URL,
   QUESTIONNAIRE,
   ROADMAP_COMPLETE_IMAGE_URL,
+  initialScreeningAnswer,
 } from "../components/ManasiAi/constants";
 import {
-  classifyScreening,
+  buildRoadmapDataset,
   fullName,
   getClassification,
   isScoringComplete,
@@ -63,10 +64,8 @@ const isFinishedRoadmapUrl = () => {
 
 const EMPTY_SCORING = { currentDomainIdx: 0, currentQuestionIdx: 0, answers: {} };
 
-const datasetFor = (screeningAnswers) =>
-  screeningAnswers.length === QUESTIONNAIRE.length
-    ? classifyScreening(screeningAnswers)
-    : [];
+// The rating questions the screening picked (empty until it's finished)
+const datasetFor = buildRoadmapDataset;
 
 // A session restored from storage goes back to the furthest phase its
 // answers support, so a stale or edited save can't skip questions
@@ -76,6 +75,8 @@ const reconcileSession = (s) => {
       ...s,
       phase: "screening",
       screeningStep: s.screeningAnswers.length,
+      selectedOption:
+        s.selectedOption ?? initialScreeningAnswer(s.screeningAnswers.length),
     };
   }
 
@@ -96,7 +97,7 @@ const reconcileSession = (s) => {
     if (!scoringValid) return { ...s, scoring: EMPTY_SCORING };
   }
   if (s.phase === "screening") {
-    // All four answered but the page was left on the last question
+    // All answered but the page was left on the last question
     return { ...s, phase: "intro" };
   }
   return s;
@@ -104,7 +105,7 @@ const reconcileSession = (s) => {
 
 // Saved profile details fill only the fields the user hasn't answered yet.
 // First and last name go together, as they come from one saved name. So do
-// country and state, since the state depends on the country.
+// country, state and city, since each depends on the one before.
 const fillBlankDetails = (current, saved) => {
   const next = { ...current };
   for (const key of ["gender", "age", "phone", "email"]) {
@@ -116,6 +117,7 @@ const fillBlankDetails = (current, saved) => {
   if (!next.state && saved.state) {
     next.country = saved.country || next.country;
     next.state = saved.state;
+    next.city = saved.city || "";
   }
   return next;
 };
@@ -128,7 +130,7 @@ const finishedRoadmap = (s) => {
   return {
     screeningAnswers: s.screeningAnswers,
     domainAnswers: s.scoring.answers,
-    classification: getClassification(datasetFor(s.screeningAnswers)),
+    classification: getClassification(s.screeningAnswers),
     demographics,
   };
 };
@@ -225,14 +227,14 @@ const ManasiRoadmap = () => {
 
   // Save progress against the guest session as the user goes. The email
   // is left out until it has been verified.
-  const { firstName, lastName, gender, age, country, state, phone } = details;
+  const { firstName, lastName, gender, age, country, state, city, phone } = details;
   useEffect(() => {
     if (screeningAnswers.length === 0) return;
     const timer = setTimeout(() => {
       saveRoadmapProgress(sessionId, {
         screeningAnswers,
         domainAnswers: scoring.answers,
-        classification: dataset.length ? getClassification(dataset) : null,
+        classification: getClassification(screeningAnswers),
         demographics: {
           name: fullName({ firstName, lastName }),
           firstName,
@@ -241,12 +243,13 @@ const ManasiRoadmap = () => {
           age,
           country,
           state,
+          city,
           phone,
         },
       }).catch((err) => console.error("Failed to save roadmap progress:", err));
     }, PROGRESS_SAVE_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [sessionId, screeningAnswers, scoring.answers, dataset, firstName, lastName, gender, age, country, state, phone]);
+  }, [sessionId, screeningAnswers, scoring.answers, firstName, lastName, gender, age, country, state, city, phone]);
 
   // Wake the email-code functions while the user types their email, so
   // sending and checking the code don't wait for a cold start
@@ -281,25 +284,39 @@ const ManasiRoadmap = () => {
 
   // ---------- Screening ----------
 
-  // Picking an answer only selects it (and can be changed); Next commits it
+  // Picking an answer only selects it (and can be changed); Next commits it.
+  // The next question shows the answer it had before the user went back,
+  // if any (see handleScreeningBack).
   const handleScreeningNext = () =>
     updateSession((prev) => {
       if (prev.selectedOption === null) return prev;
       const answers = [...prev.screeningAnswers, prev.selectedOption];
       const nextStep = prev.screeningStep + 1;
+      const [nextAnswer = null, ...laterAnswers] = Array.isArray(prev.laterAnswers)
+        ? prev.laterAnswers
+        : [];
       if (nextStep < QUESTIONNAIRE.length) {
-        return { screeningAnswers: answers, screeningStep: nextStep, selectedOption: null };
+        return {
+          screeningAnswers: answers,
+          screeningStep: nextStep,
+          selectedOption: nextAnswer ?? initialScreeningAnswer(nextStep),
+          laterAnswers,
+        };
       }
       // New screening answers can pick a different domain set
       return {
         screeningAnswers: answers,
         selectedOption: null,
+        laterAnswers: [],
         scoring: EMPTY_SCORING,
         phase: "intro",
       };
     });
 
-  // Back to the previous question with the answer given there still selected
+  // Back to the previous question with the answer given there still selected.
+  // This question's answer (even if not yet committed with Next) and the ones
+  // after it are kept aside in `laterAnswers`, so going forward again shows
+  // them instead of blank questions.
   const handleScreeningBack = () =>
     updateSession((prev) => {
       const prevStep = prev.screeningStep - 1;
@@ -308,6 +325,10 @@ const ManasiRoadmap = () => {
         selectedOption: prev.screeningAnswers[prevStep] ?? null,
         screeningAnswers: prev.screeningAnswers.slice(0, prevStep),
         screeningStep: prevStep,
+        laterAnswers: [
+          prev.selectedOption,
+          ...(Array.isArray(prev.laterAnswers) ? prev.laterAnswers : []),
+        ],
       };
     });
 
@@ -568,7 +589,7 @@ const ManasiRoadmap = () => {
               src={Logo}
               width={259}
               height={69}
-              className="w-[146px] md:w-[150px] lg:w-[150px] xl:w-[230px] short-landscape:w-[146px] h-auto"
+              className="w-[146px] md:w-[150px] lg:w-[150px] xl:w-[170px] short-landscape:w-[146px] h-auto"
               alt="Manascience"
             />
           </a>

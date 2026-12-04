@@ -1,5 +1,5 @@
 import { DEFAULT_COUNTRY, QUESTIONNAIRE } from "./constants.js";
-import { generateSessionId, splitName } from "./helpers.js";
+import { generateSessionId } from "./helpers.js";
 
 // The roadmap is taken before signing in, so progress is kept in the
 // browser under one guest session id. A refresh picks up where the user
@@ -8,7 +8,9 @@ import { generateSessionId, splitName } from "./helpers.js";
 const STORAGE_KEY = "manasi_roadmap_session";
 const COMPLETED_KEY = "manasi_roadmap_completed";
 const COMPLETED_EMAIL_KEY = "manasi_roadmap_completed_email";
-const STORAGE_VERSION = 2;
+// Version 3 has the current screening (6 questions) and rating questions.
+// Older saves answered different questions, so they start a new roadmap.
+const STORAGE_VERSION = 3;
 
 export const ROADMAP_PHASES = [
   "screening",
@@ -27,6 +29,7 @@ export const EMPTY_DETAILS = {
   age: "",
   country: DEFAULT_COUNTRY,
   state: "",
+  city: "",
   phone: "",
   email: "",
 };
@@ -38,6 +41,9 @@ export const createRoadmapSession = () => ({
   screeningStep: 0,
   screeningAnswers: [],
   selectedOption: null,
+  // Answers to the questions after the current one, kept when the user goes
+  // back so they show again on the way forward (null where unanswered)
+  laterAnswers: [],
   // Domain scoring position and the ratings given so far, by domain name
   scoring: { currentDomainIdx: 0, currentQuestionIdx: 0, answers: {} },
   details: EMPTY_DETAILS,
@@ -49,23 +55,6 @@ export const createRoadmapSession = () => ({
   // only shows while the details email still matches it.
   verifiedEmail: null,
 });
-
-// Version 1 had one name field, six detail steps (name, gender, age,
-// location, phone, email) and the thank-you card last, after the code.
-// Moves such a save to today's shape so nobody loses their progress.
-const migrateSession = (s) => {
-  if (s?.version !== 1) return s;
-  const { name = "", ...details } = s.details;
-  const { firstName, lastName } = splitName(name);
-  return {
-    ...s,
-    version: STORAGE_VERSION,
-    phase: s.phase === "thankyou" ? "plan" : s.phase,
-    details: { ...details, firstName, lastName },
-    // Without a last name, the name screen has to be filled in again
-    detailsStep: lastName ? ([0, 1, 2, 2, 3, 3][s.detailsStep] ?? 0) : 0,
-  };
-};
 
 const isValidSession = (s) =>
   s &&
@@ -82,7 +71,7 @@ const isValidSession = (s) =>
 // The saved session, or a new one if none is saved or it can't be read
 export const loadRoadmapSession = () => {
   try {
-    const saved = migrateSession(JSON.parse(localStorage.getItem(STORAGE_KEY)));
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
     if (isValidSession(saved)) {
       return {
         ...createRoadmapSession(),

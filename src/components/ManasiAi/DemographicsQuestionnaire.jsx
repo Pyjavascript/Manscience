@@ -8,6 +8,7 @@ import {
   COUNTRY_NAMES,
   DEMOGRAPHIC_STEPS,
   GENDER_OPTIONS,
+  getCityNames,
   getStateNames,
   isValidEmail,
   isValidPhone,
@@ -65,7 +66,12 @@ const isStepValid = (stepId, d) => {
       // prefilled from a saved profile
       return GENDER_OPTIONS.includes(d.gender);
     case "location":
-      return isValidAge(d.age) && !!d.country && d.state.trim().length > 0;
+      return (
+        isValidAge(d.age) &&
+        !!d.country &&
+        d.state.trim().length > 0 &&
+        d.city.trim().length > 0
+      );
     case "contact":
       return isValidPhone(d.phone.trim()) && isValidEmail(d.email);
     default:
@@ -179,14 +185,24 @@ const DemographicsQuestionnaire = ({
     () => getStateNames(details.country),
     [details.country],
   );
+  const cityOptions = useMemo(
+    () => getCityNames(details.country, details.state),
+    [details.country, details.state],
+  );
 
   const setField = (field, value) =>
     onDetailsChange({ ...details, [field]: value });
 
-  // A new country invalidates the chosen state
+  // A new country invalidates the chosen state and city
   const changeCountry = (country) => {
     if (country === details.country) return;
-    onDetailsChange({ ...details, country, state: "" });
+    onDetailsChange({ ...details, country, state: "", city: "" });
+  };
+
+  // A new state invalidates the chosen city
+  const changeState = (state) => {
+    if (state === details.state) return;
+    onDetailsChange({ ...details, state, city: "" });
   };
 
   const goBack = () => {
@@ -207,6 +223,7 @@ const DemographicsQuestionnaire = ({
         firstName: details.firstName.trim(),
         lastName: details.lastName.trim(),
         state: details.state.trim(),
+        city: details.city.trim(),
         phone: details.phone.trim(),
         email: details.email.trim().toLowerCase(),
       });
@@ -260,8 +277,8 @@ const DemographicsQuestionnaire = ({
           </div>
         );
 
-      // Country and state are picked separately; the state list follows the
-      // chosen country
+      // Country, state and city are picked separately; the state list
+      // follows the chosen country and the city list the chosen state
       case "location":
         return (
           <>
@@ -288,29 +305,60 @@ const DemographicsQuestionnaire = ({
               shortList
               overlay={overlay}
             />
-            {stateOptions.length > 0 ? (
-              <SelectDropdown
-                value={details.state}
-                onChange={(state) => setField("state", state)}
-                options={stateOptions}
-                placeholder="State"
-                triggerClassName="w-full h-[70px] md:h-[80px] px-[20px] md:px-[30px] rounded-[24px] lg:rounded-[30px] bg-[#FAF4E8] text-[15px] md:text-[16px] font-medium text-[#68270B] outline-none manrope"
-                matchTriggerWidth
-                searchable
-                shortList
-                overlay={overlay}
-              />
-            ) : (
-              // Countries without a state list get a free-text field
-              <TextField
-                label="State / Province"
-                type="text"
-                value={details.state}
-                onChange={(e) => setField("state", e.target.value)}
-                autoComplete="address-level1"
-                maxLength={100}
-              />
-            )}
+            {/* State and city share one row, half width each */}
+            <div className="w-full grid grid-cols-2 gap-[10px]">
+              <div className="min-w-0">
+                {stateOptions.length > 0 ? (
+                  <SelectDropdown
+                    value={details.state}
+                    onChange={changeState}
+                    options={stateOptions}
+                    placeholder="State"
+                    triggerClassName="w-full h-[70px] md:h-[80px] px-[20px] md:px-[30px] rounded-[24px] lg:rounded-[30px] bg-[#FAF4E8] text-[15px] md:text-[16px] font-medium text-[#68270B] outline-none manrope"
+                    matchTriggerWidth
+                    searchable
+                    shortList
+                    overlay={overlay}
+                  />
+                ) : (
+                  // Countries without a state list get a free-text field
+                  <TextField
+                    label="State / Province"
+                    type="text"
+                    value={details.state}
+                    onChange={(e) => changeState(e.target.value)}
+                    autoComplete="address-level1"
+                    maxLength={100}
+                  />
+                )}
+              </div>
+              <div className="min-w-0">
+                {cityOptions.length > 0 ? (
+                  <SelectDropdown
+                    value={details.city}
+                    onChange={(city) => setField("city", city)}
+                    options={cityOptions}
+                    placeholder="City"
+                    triggerClassName="w-full h-[70px] md:h-[80px] px-[20px] md:px-[30px] rounded-[24px] lg:rounded-[30px] bg-[#FAF4E8] text-[15px] md:text-[16px] font-medium text-[#68270B] outline-none manrope"
+                    matchTriggerWidth
+                    searchable
+                    shortList
+                    overlay={overlay}
+                  />
+                ) : (
+                  // States without a city list (or a typed state) get a
+                  // free-text field
+                  <TextField
+                    label="City"
+                    type="text"
+                    value={details.city}
+                    onChange={(e) => setField("city", e.target.value)}
+                    autoComplete="address-level2"
+                    maxLength={100}
+                  />
+                )}
+              </div>
+            </div>
           </>
         );
 

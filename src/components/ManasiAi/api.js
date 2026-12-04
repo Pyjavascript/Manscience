@@ -110,7 +110,7 @@ export const fetchProfileDetails = async (authUser) => {
   try {
     const { data, error } = await supabase
       .from("users")
-      .select("name, gender, age, country, state, phone")
+      .select("name, gender, age, country, state, city, phone")
       .eq("id", authUser.id)
       .maybeSingle();
     if (error) throw error;
@@ -130,6 +130,7 @@ export const fetchProfileDetails = async (authUser) => {
     age: row?.age != null ? String(row.age) : "",
     country: row?.country || DEFAULT_COUNTRY,
     state: row?.state || "",
+    city: row?.city || "",
     phone: row?.phone || "",
   };
 };
@@ -137,16 +138,42 @@ export const fetchProfileDetails = async (authUser) => {
 // Saves the roadmap details form to the user's profile
 export const saveProfileDetails = async (
   userId,
-  { name, gender, age, country, state, phone },
+  { name, gender, age, country, state, city, phone },
 ) => {
   const { error } = await supabase
     .from("users")
-    .update({ name, gender, age: Number(age), country, state, phone })
+    .update({
+      name,
+      gender,
+      age: Number(age),
+      country,
+      state,
+      // Roadmaps saved before the city was asked have none
+      city: city || null,
+      phone,
+    })
     .eq("id", userId);
   if (error) throw error;
 
   // Keep the auth name in sync, as the profile page reads it from there
   await supabase.auth.updateUser({ data: { name, full_name: name } });
+};
+
+// Therapies mapped to a roadmap payload (see buildRoadmapPayload), without
+// storing anything. Used by the admin panel for guest roadmaps.
+export const fetchMappedTherapies = async (payload) => {
+  const res = await fetch(MAPPED_THERAPIES_ENDPOINT, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error(`Therapy API rejected request with status: ${res.status}`);
+  }
+  return res.json();
 };
 
 // Submits the roadmap, fetches mapped therapies and stores them in Supabase.

@@ -28,12 +28,69 @@ export const FEMALE_IMAGE_URL =
 // Must be a direct video file link (e.g. .mp4), not a YouTube page link.
 export const TUTORIAL_VIDEO_URL = "https://res.cloudinary.com/dspwbbjyt/video/upload/v1786289444/SAAS_video_yww5gm.mp4";
 
-// Initial screening questions shown before the domain scoring.
-// `lines` are the question's lines as broken in the design; `question` is
-// the same text as one sentence, which is what gets saved to history.
+// "What would you most like help with?" options. Ticks from the first list
+// count towards the ND module, ticks from the second towards the NT module
+// (see classifyScreening in helpers.js).
+export const DEVELOPMENTAL_HELP_OPTIONS = [
+  "Reading, writing, spelling or maths",
+  "Attention, focus or hyperactivity",
+  "Speech, language or listening",
+  "Making friends or social communication",
+  "Sensitivity to sound, touch, light or food textures",
+  "Coordination, balance, handwriting or physical milestones",
+  "Meltdowns, rigid routines or repetitive behaviours",
+];
+export const WELLBEING_HELP_OPTIONS = [
+  "Stress or anxiety",
+  "Low mood or low motivation",
+  "Sleep problems",
+  "Memory, brain fog or slower thinking",
+  "Recovery after stroke, head injury or illness",
+  "Distress after a difficult or traumatic experience",
+  "Ongoing pain or body tension",
+  "Fatigue or low energy",
+];
+
+// Age slider range. The top value is shown as "60+"; under CHILD_AGE_LIMIT
+// gets the child wording of the questions.
+export const SCREENING_MIN_AGE = 1;
+export const SCREENING_MAX_AGE = 60;
+export const CHILD_AGE_LIMIT = 18;
+
+// Initial screening questions shown before the domain scoring, one per
+// screen. `lines` are the question's lines as broken in the design;
+// `question` is the same text as one sentence, which is what gets saved to
+// history. `kind` sets the answer control and the shape of the answer:
+//   single    - one of `options` (a string)
+//   age       - the age slider (a number)
+//   multi     - any of `options`, none is fine (an array of strings)
+//   diagnosis - Yes / No, with a text box on Yes ({ answer, detail })
+// `key` names the answer for the routing in helpers.js.
 export const QUESTIONNAIRE = [
   {
-    id: 0,
+    key: "for",
+    kind: "single",
+    lines: ["Who are you filling", "this in for?"],
+    options: ["Myself", "My child", "Another"],
+  },
+  {
+    key: "age",
+    kind: "age",
+    lines: ["How old are they?"],
+  },
+  {
+    key: "help",
+    kind: "multi",
+    lines: [
+      "What would you most like",
+      "help with?",
+      "(select all that apply)",
+    ],
+    options: [...DEVELOPMENTAL_HELP_OPTIONS, ...WELLBEING_HELP_OPTIONS],
+  },
+  {
+    key: "onset",
+    kind: "single",
     lines: [
       "When did you first begin",
       "noticing these difficulties in",
@@ -42,7 +99,8 @@ export const QUESTIONNAIRE = [
     options: ["Early Childhood", "Started Recently", "Not Sure"],
   },
   {
-    id: 1,
+    key: "settings",
+    kind: "single",
     lines: [
       "Do these challenges occur",
       "across different settings?",
@@ -51,24 +109,21 @@ export const QUESTIONNAIRE = [
     options: ["Yes", "No", "Not Sure"],
   },
   {
-    id: 2,
-    lines: [
-      "Did these difficulties begin",
-      "after an illness, injury, or major",
-      "life event?",
-    ],
-    options: ["Yes", "No", "Not Sure"],
-  },
-  {
-    id: 3,
+    key: "diagnosis",
+    kind: "diagnosis",
     lines: [
       "Has a professional mentioned",
       "autism, ADHD, dyslexia, or a",
       "related condition?",
     ],
-    options: ["Yes", "No", "Not Sure"],
+    options: ["Yes", "No"],
   },
 ].map((q) => ({ ...q, question: q.lines.join(" ") }));
+
+// The answer a screening question starts with: ticking nothing is a valid
+// answer to the multi-select, so it starts empty rather than unanswered
+export const initialScreeningAnswer = (step) =>
+  QUESTIONNAIRE[step]?.kind === "multi" ? [] : null;
 
 // Typed messages that open the roadmap page instead of hitting the chat API
 export const ROADMAP_TRIGGER_PHRASES = [
