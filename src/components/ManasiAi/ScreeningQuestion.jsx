@@ -34,7 +34,7 @@ const OptionCard = ({ label, isSelected, onClick }) => (
     type="button"
     aria-pressed={isSelected}
     onClick={onClick}
-    className={`w-full h-[70px] md:h-[80px] shrink-0 px-[20px] md:px-[20px] flex items-center justify-between gap-[12px] rounded-[24px] lg:rounded-[30px] text-left text-[15px] md:text-[16px] leading-[1.25] font-semibold cursor-pointer transition-[background-color,color,transform] duration-200 active:scale-[0.99] ${
+    className={`w-full h-[var(--card)] shrink-0 px-[20px] md:px-[20px] flex items-center justify-between gap-[12px] rounded-[24px] lg:rounded-[30px] text-left text-[15px] md:text-[16px] leading-[1.25] font-semibold cursor-pointer transition-[background-color,color,transform] duration-200 active:scale-[0.99] ${
       isSelected
         ? "bg-[#FAF4E8] text-[#68270B]"
         : "bg-[#68270B]/5 text-white/60 hover:bg-[#68270B]/10 hover:text-white"
@@ -44,7 +44,7 @@ const OptionCard = ({ label, isSelected, onClick }) => (
     {/* Unselected options show a faint bare tick in the same
       spot, so nothing shifts when one is picked */}
     <span
-      className={`size-[45px] md:size-[55px] shrink-0 flex items-center justify-center rounded-full transition-colors duration-200 ${
+      className={`size-[calc(var(--card)-25px)] shrink-0 flex items-center justify-center rounded-full transition-colors duration-200 ${
         isSelected
           ? "bg-[#B77145] text-white"
           : "bg-transparent text-white/40"
@@ -73,7 +73,7 @@ const AgeSlider = ({ value, onChange }) => {
     <div className="w-full max-w-[420px] flex flex-col gap-[16px]">
       <div
         aria-live="polite"
-        className={`w-full h-[70px] md:h-[80px] flex items-center justify-center rounded-[24px] lg:rounded-[30px] text-[15px] md:text-[16px] font-semibold transition-colors duration-200 ${
+        className={`w-full h-[var(--card)] flex items-center justify-center rounded-[24px] lg:rounded-[30px] text-[15px] md:text-[16px] font-semibold transition-colors duration-200 ${
           value === null
             ? "bg-[#68270B]/5 text-white/60"
             : "bg-[#FAF4E8] text-[#68270B]"
@@ -163,7 +163,7 @@ const Answers = ({ question, selectedOption, onSelect }) => {
             maxLength={300}
             placeholder="What was mentioned or diagnosed?"
             aria-label="What was mentioned or diagnosed?"
-            className="w-full h-[70px] md:h-[80px] px-[20px] md:px-[30px] rounded-[24px] lg:rounded-[30px] bg-[#FAF4E8] text-[15px] md:text-[16px] font-medium text-[#68270B] placeholder:text-[#B77145] outline-none manrope"
+            className="w-full h-[var(--card)] shrink-0 px-[20px] md:px-[30px] rounded-[24px] lg:rounded-[30px] bg-[#FAF4E8] text-[15px] md:text-[16px] font-medium text-[#68270B] placeholder:text-[#B77145] outline-none manrope"
           />
         )}
       </div>
@@ -221,7 +221,7 @@ const ScreeningQuestion = ({
             animate={{ opacity: 1, transform: "translateY(0px)" }}
             exit={{ opacity: 0, transform: "translateY(-16px)" }}
             transition={QUESTION_TRANSITION}
-            className="my-auto min-h-0 max-h-full flex flex-col items-center w-full text-center gap-[clamp(20px,4.5dvh,40px)]"
+            className="my-auto min-h-0 max-h-full flex flex-col items-center w-full text-center gap-[clamp(20px,4.5dvh,40px)] [--card:clamp(56px,10dvh,70px)] md:[--card:clamp(56px,10dvh,80px)]"
           >
             <div
               className="size-[45px] md:size-[55px] shrink-0 flex items-center justify-center rounded-full bg-[#B77145] text-white text-[12px] md:text-[14px] font-medium tabular-nums"
@@ -243,11 +243,15 @@ const ScreeningQuestion = ({
               </span>
             </h1>
 
-            {/* The same height on every question (about three and a half
-                cards), answers from the top, so the counter and heading
-                never move between questions. On a short screen it shrinks
-                to what's left, never making the page scroll */}
-            <div className="w-full max-w-[420px] h-[275px] md:h-[310px] min-h-0 shrink flex flex-col items-center">
+            {/* The same height on every question (three and a half cards),
+                answers from the top, so the counter and heading never move
+                between questions. A card (--card, on the stack above) is
+                70px / 80px from md up, and on short screens (e.g. a
+                landscape tablet) shrinks with the screen height so three
+                cards still fit whole; longer lists scroll with half a card
+                showing. On a very short screen it shrinks to what's left,
+                never making the page scroll */}
+            <div className="w-full max-w-[420px] h-[calc(var(--card)*3.5+30px)] min-h-0 shrink flex flex-col items-center">
               <Answers
                 question={question}
                 selectedOption={selectedOption}

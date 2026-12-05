@@ -33,7 +33,10 @@ import {
   finishRoadmapSession,
   getCompletedRoadmapSessionId,
 } from "../components/ManasiAi/roadmapSession";
-import { DEMOGRAPHIC_STEPS } from "../components/ManasiAi/demographics";
+import {
+  DEMOGRAPHIC_STEPS,
+  preloadCities,
+} from "../components/ManasiAi/demographics";
 import ScreeningQuestion from "../components/ManasiAi/ScreeningQuestion";
 import ScreeningComplete from "../components/ManasiAi/ScreeningComplete";
 import DomainScoring from "../components/ManasiAi/DomainScoring";
@@ -250,6 +253,12 @@ const ManasiRoadmap = () => {
     }, PROGRESS_SAVE_DELAY_MS);
     return () => clearTimeout(timer);
   }, [sessionId, screeningAnswers, scoring.answers, firstName, lastName, gender, age, country, state, city, phone]);
+
+  // Download the city list in the background as soon as the roadmap opens,
+  // so the city dropdown is ready by the time the location screen is reached
+  useEffect(() => {
+    if (!finished.current) preloadCities();
+  }, []);
 
   // Wake the email-code functions while the user types their email, so
   // sending and checking the code don't wait for a cold start

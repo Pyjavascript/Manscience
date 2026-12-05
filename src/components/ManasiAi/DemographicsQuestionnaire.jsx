@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import SelectDropdown from "./SelectDropdown";
 import StepHeading from "./StepHeading";
@@ -185,10 +185,27 @@ const DemographicsQuestionnaire = ({
     () => getStateNames(details.country),
     [details.country],
   );
-  const cityOptions = useMemo(
-    () => getCityNames(details.country, details.state),
-    [details.country, details.state],
-  );
+  // Cities are only looked up for a state picked from the list (a typed
+  // state has none). The list downloads in the background, so the city
+  // field waits for it; if the download fails, the city is typed instead
+  const needsCities = stateOptions.includes(details.state);
+  const cityKey = `${details.country}|${details.state}`;
+  const [cityResult, setCityResult] = useState({ key: null, names: [] });
+  const citiesLoading = needsCities && cityResult.key !== cityKey;
+  const cityOptions =
+    needsCities && !citiesLoading ? cityResult.names : [];
+
+  useEffect(() => {
+    if (!needsCities) return;
+    let active = true;
+    getCityNames(details.country, details.state).then(
+      (names) => active && setCityResult({ key: cityKey, names }),
+      () => active && setCityResult({ key: cityKey, names: [] }),
+    );
+    return () => {
+      active = false;
+    };
+  }, [needsCities, cityKey, details.country, details.state]);
 
   const setField = (field, value) =>
     onDetailsChange({ ...details, [field]: value });
@@ -333,7 +350,15 @@ const DemographicsQuestionnaire = ({
                 )}
               </div>
               <div className="min-w-0">
-                {cityOptions.length > 0 ? (
+                {citiesLoading ? (
+                  <TextField
+                    label="Loading cities…"
+                    type="text"
+                    value={details.city}
+                    disabled
+                    readOnly
+                  />
+                ) : cityOptions.length > 0 ? (
                   <SelectDropdown
                     value={details.city}
                     onChange={(city) => setField("city", city)}

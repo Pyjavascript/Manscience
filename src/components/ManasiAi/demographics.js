@@ -1,4 +1,4 @@
-import { City, Country, State } from "country-state-city";
+import { Country, State } from "country-state-city";
 
 // Shared by the roadmap details form and the profile edit pop-up
 
@@ -20,22 +20,56 @@ export const getStateNames = (countryName) => {
     : [];
 };
 
-// City names for a country and state name; empty when the package has none
-export const getCityNames = (countryName, stateName) => {
+// The package's city list is ~7.7 MB, too big to bundle, so it is fetched
+// from a CDN the first time it is needed. Same version as package.json so it
+// matches the bundled countries and states. Rows are
+// [name, countryCode, stateCode, latitude, longitude]
+const CITY_DATA_URL =
+  "https://cdn.jsdelivr.net/npm/country-state-city@3.2.1/lib/assets/city.json";
+
+// One download per page load: city names keyed by "countryCode|stateCode"
+let cityIndexPromise = null;
+const loadCityIndex = () => {
+  if (!cityIndexPromise) {
+    cityIndexPromise = fetch(CITY_DATA_URL)
+      .then((res) => {
+        if (!res.ok) throw new Error(`City list request failed: ${res.status}`);
+        return res.json();
+      })
+      .then((rows) => {
+        const index = new Map();
+        for (const [name, countryCode, stateCode] of rows) {
+          const key = `${countryCode}|${stateCode}`;
+          if (!index.has(key)) index.set(key, new Set());
+          index.get(key).add(name);
+        }
+        return index;
+      })
+      .catch((err) => {
+        // Let the next lookup try again
+        cityIndexPromise = null;
+        throw err;
+      });
+  }
+  return cityIndexPromise;
+};
+
+// Starts the city download early (e.g. when the location screen opens)
+export const preloadCities = () => {
+  loadCityIndex().catch(() => {});
+};
+
+// City names for a country and state name, sorted; empty when there are
+// none. Rejects when the list can't be downloaded
+export const getCityNames = async (countryName, stateName) => {
   const country = ALL_COUNTRIES.find((c) => c.name === countryName);
   if (!country || !stateName) return [];
   const state = State.getStatesOfCountry(country.isoCode).find(
     (s) => s.name === stateName,
   );
-  return state
-    ? [
-        ...new Set(
-          City.getCitiesOfState(country.isoCode, state.isoCode).map(
-            (c) => c.name,
-          ),
-        ),
-      ]
-    : [];
+  if (!state) return [];
+  const index = await loadCityIndex();
+  return [...(index.get(`${country.isoCode}|${state.isoCode}`) ?? [])].sort();
 };
 
 // Basic shape check (name@domain.tld); the one-time code proves the rest
