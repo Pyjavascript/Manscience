@@ -34,23 +34,27 @@ const LOGO_RATIO = 404 / 2168;
 
 let logoPromise;
 
-// The logo as a data URL, loaded once; null if it can't be loaded, in which
-// case the report shows the name as text instead
+// The logo as a PNG data URL, loaded once; null if it can't be loaded, in
+// which case the report shows the name as text instead.
+// Whatever the server returns is decoded and re-encoded through a canvas, so
+// jsPDF always gets a genuine PNG: on the published site the asset URL can
+// serve another format (or an HTML page), which made addImage throw
+// "wrong PNG signature" and abort the whole PDF.
 const loadLogo = () => {
   logoPromise ??= fetch(logoUrl)
     .then((res) => {
       if (!res.ok) throw new Error(`Logo request failed: ${res.status}`);
       return res.blob();
     })
-    .then(
-      (blob) =>
-        new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(reader.result);
-          reader.onerror = () => reject(reader.error);
-          reader.readAsDataURL(blob);
-        }),
-    )
+    .then((blob) => createImageBitmap(blob))
+    .then((bitmap) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      canvas.getContext("2d").drawImage(bitmap, 0, 0);
+      bitmap.close?.();
+      return canvas.toDataURL("image/png");
+    })
     .catch((err) => {
       console.error("Couldn't load the logo for the roadmap PDF:", err);
       logoPromise = undefined; // try again next time
@@ -111,15 +115,20 @@ const drawLogo = (doc, logo, x, y, width, { center = false } = {}) => {
   const height = width * LOGO_RATIO;
   const left = center ? (PAGE_W - width) / 2 : x;
   if (logo) {
-    doc.addImage(logo, "PNG", left, y, width, height);
-  } else {
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(height * 2.2);
-    doc.setTextColor(...COLORS.brand);
-    doc.text("MANASCIENCE", center ? PAGE_W / 2 : x, y + height * 0.8, {
-      align: center ? "center" : "left",
-    });
+    try {
+      doc.addImage(logo, "PNG", left, y, width, height);
+      return;
+    } catch (err) {
+      // Never let a bad logo stop the report; fall back to the text mark
+      console.error("Couldn't draw the logo in the roadmap PDF:", err);
+    }
   }
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(height * 2.2);
+  doc.setTextColor(...COLORS.brand);
+  doc.text("MANASCIENCE", center ? PAGE_W / 2 : x, y + height * 0.8, {
+    align: center ? "center" : "left",
+  });
 };
 
 const drawCover = (doc, { logo, name, date, classification }) => {
