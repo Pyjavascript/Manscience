@@ -38,7 +38,7 @@ const CHAT_FADE_MASK =
 const VIEW_TRANSITION = { duration: 0.45, ease: [0.22, 1, 0.36, 1] };
 
 const HEADER_BUTTON_CLASS =
-  "w-[30px] h-[30px] md:w-[40px] md:h-[40px] shrink-0 rounded-full bg-white shadow-[0_1px_4px_rgba(0,0,0,0.08)] text-[#68270B] hover:shadow-[0_2px_8px_rgba(0,0,0,0.12)] flex items-center justify-center transition-shadow duration-150 cursor-pointer";
+  "w-[30px] h-[30px] @min-[700px]:w-[40px] @min-[700px]:h-[40px] shrink-0 rounded-full bg-white shadow-[0_1px_4px_rgba(0,0,0,0.08)] text-[#68270B] hover:shadow-[0_2px_8px_rgba(0,0,0,0.12)] flex items-center justify-center transition-shadow duration-150 cursor-pointer";
 
 const isSmallScreen = () => window.matchMedia("(max-width: 767px)").matches;
 
@@ -267,7 +267,7 @@ const ManasiAi = () => {
         exit={{ opacity: 0 }}
         transition={{ duration: 0.25, delay: 0.1 }}
         style={{ WebkitMaskImage: CHAT_FADE_MASK, maskImage: CHAT_FADE_MASK }}
-        className="flex-1 md:w-150 overflow-y-auto flex flex-col gap-6 max-w-2xl w-full mx-auto px-3.5 pt-6 pb-4 mainBox will-change-transform transform-gpu"
+        className="flex-1 @min-[700px]:w-150 overflow-y-auto flex flex-col gap-6 max-w-2xl w-full mx-auto px-3.5 pt-6 pb-4 mainBox will-change-transform transform-gpu"
       >
         {messages.map((msg, index) => (
           <ChatMessage
@@ -317,9 +317,15 @@ const ManasiAi = () => {
 
       {/* Header sizes are in px so Webflow's 14px/16px <html> font-size
           doesn't rescale them the way it rescales Tailwind's rem values */}
-      <div className="flex-1 min-w-0 flex flex-col pt-[24px] md:pt-[40px]">
+      <div className="@container flex-1 min-w-0 flex flex-col pt-[24px] md:pt-[40px]">
         <div className="flex-1 flex flex-col min-h-0 relative">
-          <div className="md:absolute pl-[20px] md:pl-[44px] pb-[8px] z-10">
+          {/* Floats over the greeting so it stays centred, but takes up space
+              once a chat starts so messages begin below the header */}
+          <div
+            className={`pl-[20px] @min-[700px]:pl-[44px] pb-[8px] z-10 ${
+              hasConversation ? "" : "@min-[700px]:absolute"
+            }`}
+          >
             <a
               href="https://www.manascience.in/"
               target="_top"
@@ -330,7 +336,7 @@ const ManasiAi = () => {
                 src={Logo}
                 width={259}
                 height={69}
-                className="w-[146px] md:w-[150px] lg:w-[150px] xl:w-[170px] short-landscape:w-[146px] h-auto"
+                className="w-[146px] @min-[700px]:w-[150px] lg:w-[150px] xl:w-[170px] short-landscape:w-[146px] h-auto"
                 alt="Manascience"
               />
             </a>
@@ -338,7 +344,7 @@ const ManasiAi = () => {
 
           {/* Offset so the buttons (30px mobile, 40px desktop) are centred on
               the logo's height (logo is 204x29, so height = width * 29/204) */}
-          <div className="absolute -top-[5px] min-[390px]:-top-[4px] md:-top-[6px] right-[20px] md:right-[44px] z-20 flex items-center gap-[8px]">
+          <div className="absolute -top-[5px] min-[390px]:-top-[4px] @min-[700px]:-top-[6px] right-[20px] @min-[700px]:right-[44px] z-20 flex items-center gap-[8px]">
             <button
               onClick={() => setIsTutorialOpen(true)}
               aria-label="How to use Manasi AI"
@@ -346,7 +352,7 @@ const ManasiAi = () => {
               className={HEADER_BUTTON_CLASS}
             >
               {/* Nudged right so the triangle looks optically centred */}
-              <FiPlay className="w-[12px] h-[12px] md:w-[16px] md:h-[16px] translate-x-px" />
+              <FiPlay className="w-[12px] h-[12px] @min-[700px]:w-[16px] @min-[700px]:h-[16px] translate-x-px" />
             </button>
             <button
               onClick={isHistoryOpen ? () => setIsHistoryOpen(false) : openHistory}
@@ -354,7 +360,7 @@ const ManasiAi = () => {
               title="History"
               className={HEADER_BUTTON_CLASS}
             >
-              <FiClock className="w-[13px] h-[13px] md:w-[17px] md:h-[17px]" />
+              <FiClock className="w-[13px] h-[13px] @min-[700px]:w-[17px] @min-[700px]:h-[17px]" />
             </button>
             <button
               onClick={closeAiPage}
@@ -362,7 +368,7 @@ const ManasiAi = () => {
               title="Close"
               className={HEADER_BUTTON_CLASS}
             >
-              <FiX className="w-[14px] h-[14px] md:w-[18px] md:h-[18px]" />
+              <FiX className="w-[14px] h-[14px] @min-[700px]:w-[18px] @min-[700px]:h-[18px]" />
             </button>
           </div>
 
