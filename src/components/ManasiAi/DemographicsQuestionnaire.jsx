@@ -46,6 +46,13 @@ const STEP_COPY = {
   },
 };
 
+// Signed-in users have no code to verify: the email is their account's
+const SIGNED_IN_CONTACT_COPY = {
+  eyebrow: "Tell us who you are",
+  title: ["Where can we", "reach you?"],
+  hint: ["Your roadmap will be saved to your account."],
+};
+
 const GENDER_CARDS = [
   { value: "Male", image: MALE_IMAGE_URL },
   { value: "Female", image: FEMALE_IMAGE_URL },
@@ -152,8 +159,10 @@ const GenderCard = ({ value, image, isSelected, onSelect }) => (
 // The user's details over a few screens, with Back / Next. The parent keeps
 // `details` and `step` (so they survive a refresh). Back on the first screen
 // calls onExit. Next on the last one calls onComplete, where the parent
-// emails the verification code. With readOnly (the roadmap is already saved)
-// the answers can be looked through but not changed.
+// emails the verification code (or, for a signed-in user, saves the
+// roadmap). With readOnly (the roadmap is already saved) the answers can be
+// looked through but not changed. With emailLocked (signed in) the email is
+// the account's and can't be edited. While busy, Next shows "Saving…".
 // Sizes mirror ScreeningQuestion so the two read as one flow.
 const DemographicsQuestionnaire = ({
   details,
@@ -163,6 +172,8 @@ const DemographicsQuestionnaire = ({
   onExit,
   onComplete,
   readOnly = false,
+  emailLocked = false,
+  busy = false,
   error = "",
 }) => {
   // 1 when moving forward, -1 when going back; sets the slide direction
@@ -233,7 +244,7 @@ const DemographicsQuestionnaire = ({
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!canContinue) return;
+    if (!canContinue || busy) return;
     if (isLast) {
       onComplete({
         ...details,
@@ -410,11 +421,15 @@ const DemographicsQuestionnaire = ({
               inputMode="email"
               value={details.email}
               onChange={(e) => setField("email", e.target.value)}
+              readOnly={emailLocked}
+              aria-readonly={emailLocked}
+              title={emailLocked ? "Your account email" : undefined}
               autoComplete="email"
               autoCapitalize="none"
               spellCheck={false}
               maxLength={254}
-              autoFocus={!!details.phone}
+              autoFocus={!!details.phone && !emailLocked}
+              className={emailLocked ? "opacity-70 cursor-default" : ""}
             />
           </>
         );
@@ -455,7 +470,11 @@ const DemographicsQuestionnaire = ({
               transition={QUESTION_TRANSITION}
               className="flex flex-col items-center w-full gap-[clamp(20px,4dvh,30px)] pt-[max(12px,calc(40dvh-200px))] md:pt-[max(12px,calc(40dvh-222px))] pb-[8px]"
             >
-              <StepHeading {...STEP_COPY[stepId]} />
+              <StepHeading
+                {...(stepId === "contact" && emailLocked
+                  ? SIGNED_IN_CONTACT_COPY
+                  : STEP_COPY[stepId])}
+              />
 
               {/* The gender cards are wider than the fields, and shrink on
                   short screens so they fit above the buttons. The message
@@ -481,7 +500,12 @@ const DemographicsQuestionnaire = ({
           </AnimatePresence>
         </div>
 
-        <StepNav onBack={goBack} nextDisabled={!canContinue} />
+        <StepNav
+          onBack={goBack}
+          backDisabled={busy}
+          nextDisabled={!canContinue || busy}
+          nextLabel={busy ? "Saving…" : "Next"}
+        />
       </form>
     </main>
   );

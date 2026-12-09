@@ -253,6 +253,18 @@ export const completeGuestRoadmapSession = async (sessionId, data) => {
   if (error) throw error;
 };
 
+// Signed-in users with a confirmed email only: saves the finished roadmap
+// straight to their account under the account email, with no emailed code.
+// Throws with code "28000" if not signed in or the email isn't confirmed,
+// and "42501" if the session belongs to someone else. Safe to retry.
+export const completeMyRoadmapSession = async (sessionId, data) => {
+  const { error } = await supabase.rpc("complete_my_roadmap_session", {
+    p_session_id: sessionId,
+    ...sessionPayload(data),
+  });
+  if (error) throw error;
+};
+
 // Signed-in users only: attaches completed roadmaps whose verified email
 // matches the account's confirmed email, and returns the user's roadmaps
 // not yet copied into the account

@@ -1,15 +1,16 @@
 import { useState } from "react";
 import { AI_PAGE_PATH, getRoadmapUrl } from "./ManasiAi/helpers";
 import { hasPendingRoadmap } from "./ManasiAi/roadmapSession";
+import loaderGif from "../assets/profile/loader.gif";
 
 // Shared type scale so every card in the pop-up reads the same way
 const CARD_CLASS = "bg-white rounded-[24px] md:rounded-[30px] p-5 md:p-7";
 const CARD_TITLE_SIZE = "text-[16px] md:text-[18px] font-medium leading-[130%]";
 const CARD_TEXT_SIZE = "text-[13px] md:text-[14px] leading-[140%]";
 const CARD_TITLE_CLASS = `${CARD_TITLE_SIZE} text-[#5F2305]`;
-// Same as the CTAs in the "Share Your Story" pop-up
+// Same size as the buttons in the profile pop-up
 const BUTTON_CLASS =
-  "w-full bg-[#B77145] hover:opacity-90 text-white text-[14px] md:text-[16px] font-semibold rounded-[40px] h-12 md:h-[70px] flex items-center justify-center leading-[124%] transition cursor-pointer";
+  "w-full bg-[#B77145] hover:opacity-90 text-white text-[14px] md:text-[15px] font-semibold rounded-full h-[48px] md:h-[52px] flex items-center justify-center leading-[124%] transition cursor-pointer";
 
 const formatDate = (iso) =>
   new Date(iso).toLocaleDateString("en-GB", {
@@ -46,7 +47,7 @@ const CheckCircle = () => (
 const PendingRoadmap = ({ onContinue }) => (
   <div className={CARD_CLASS}>
     <p className={CARD_TITLE_CLASS}>Roadmap pending</p>
-    <div className="mt-7 md:mt-9">
+    <div className="mt-[20px]">
       <button onClick={onContinue} className={BUTTON_CLASS}>
         Continue roadmap
       </button>
@@ -79,9 +80,10 @@ const EarlierRoadmap = ({ entry }) => (
   </li>
 );
 
-// The user's roadmap history. `timeline` is null while it loads.
-const ProfileHistoryModal = ({ onClose, timeline }) => {
-  // Checked each time the pop-up opens. Unfinished chat history entries are
+// The journey sections on their own, so the profile pop-up can show them too.
+// `timeline` is null while it loads.
+export const JourneyContent = ({ timeline }) => {
+  // Checked each time it opens. Unfinished chat history entries are
   // ignored: they can't be resumed, and may be partial copies of roadmaps
   // that were finished.
   const [isPending] = useState(hasPendingRoadmap);
@@ -94,6 +96,53 @@ const ProfileHistoryModal = ({ onClose, timeline }) => {
     window.location.href = `${window.location.origin}${getRoadmapUrl(AI_PAGE_PATH)}`;
   };
 
+  return (
+    <>
+      <section>
+        <SectionTitle>Roadmap</SectionTitle>
+        {!isPending && !timeline ? (
+          <div className="flex items-center justify-center py-[24px]">
+            <img
+              src={loaderGif}
+              alt="Loading your roadmaps…"
+              className="w-[56px] h-[56px] object-contain"
+            />
+          </div>
+        ) : !isPending && !latestComplete ? (
+          <div className={CARD_CLASS}>
+            <p className={CARD_TITLE_CLASS}>
+              You haven't completed a roadmap yet
+            </p>
+            <div className="mt-[20px]">
+              <button onClick={openRoadmap} className={BUTTON_CLASS}>
+                Start my roadmap
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3">
+            {isPending && <PendingRoadmap onContinue={openRoadmap} />}
+            {latestComplete && <CompletedRoadmap entry={latestComplete} />}
+          </div>
+        )}
+      </section>
+
+      {earlier.length > 0 && (
+        <section>
+          <SectionTitle>Earlier</SectionTitle>
+          <ul className="bg-white rounded-[24px] md:rounded-[30px] divide-y divide-[#B77145]/15">
+            {earlier.map((entry) => (
+              <EarlierRoadmap key={entry.id} entry={entry} />
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
+  );
+};
+
+// The user's roadmap history. `timeline` is null while it loads.
+const ProfileHistoryModal = ({ onClose, timeline }) => {
   return (
     <div
       onClick={onClose}
@@ -120,43 +169,7 @@ const ProfileHistoryModal = ({ onClose, timeline }) => {
         </div>
 
         <div className="flex flex-col gap-8 md:gap-10 px-5 md:px-8 pb-6 md:pb-8">
-          <section>
-            <SectionTitle>Roadmap</SectionTitle>
-            {!isPending && !timeline ? (
-              <div className={CARD_CLASS}>
-                <p className={`${CARD_TEXT_SIZE} text-[#B77145]/70`}>
-                  Loading your roadmaps...
-                </p>
-              </div>
-            ) : !isPending && !latestComplete ? (
-              <div className={CARD_CLASS}>
-                <p className={CARD_TITLE_CLASS}>
-                  You haven't completed a roadmap yet
-                </p>
-                <div className="mt-7 md:mt-9">
-                  <button onClick={openRoadmap} className={BUTTON_CLASS}>
-                    Start my roadmap
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="flex flex-col gap-3">
-                {isPending && <PendingRoadmap onContinue={openRoadmap} />}
-                {latestComplete && <CompletedRoadmap entry={latestComplete} />}
-              </div>
-            )}
-          </section>
-
-          {earlier.length > 0 && (
-            <section>
-              <SectionTitle>Earlier</SectionTitle>
-              <ul className="bg-white rounded-[24px] md:rounded-[30px] divide-y divide-[#B77145]/15">
-                {earlier.map((entry) => (
-                  <EarlierRoadmap key={entry.id} entry={entry} />
-                ))}
-              </ul>
-            </section>
-          )}
+          <JourneyContent timeline={timeline} />
         </div>
       </div>
     </div>

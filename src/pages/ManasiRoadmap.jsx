@@ -22,6 +22,7 @@ import {
   fetchProfileDetails,
   saveRoadmapProgress,
   completeGuestRoadmapSession,
+  completeMyRoadmapSession,
   sendEmailOtp,
   verifyEmailOtp,
   warmOtpFunction,
@@ -47,6 +48,7 @@ import PlanPreview from "../components/ManasiAi/PlanPreview";
 import RoadmapPlans from "../components/ManasiAi/RoadmapPlans";
 import { PLANS_IMAGE_URL, PLANS_LOGO_URL } from "../components/ManasiAi/plans";
 import PageBackground from "../components/ManasiAi/PageBackground";
+import { linkGuestRoadmaps } from "../components/ManasiAi/linkGuestRoadmaps";
 
 // How long the picked answer stays highlighted before moving on
 const ANSWER_DELAY_MS = 250;
@@ -150,6 +152,11 @@ const finishedRoadmap = (s) => {
 // going back from the plan screen shows the details read-only.
 // It is added to an account later, when someone signs in with a confirmed
 // account on that email (see linkGuestRoadmaps).
+//
+// Signed-in users (with a confirmed account email) skip the code: the email
+// is fixed to the account's, and the last details screen saves the roadmap
+// straight to their account (complete_my_roadmap_session) and goes on to the
+// plan. Copying it into the account starts right away.
 const ManasiRoadmap = () => {
   const navigate = useNavigate();
   const [session, setSession] = useState(() =>
@@ -166,6 +173,12 @@ const ManasiRoadmap = () => {
   const [selectedRating, setSelectedRating] = useState(null);
   const [detailsError, setDetailsError] = useState("");
   const [otpMessage, setOtpMessage] = useState("");
+  // Saving the roadmap to a signed-in user's account
+  const [isSaving, setIsSaving] = useState(false);
+  // The signed-in user, if their account email is confirmed; such users
+  // skip the emailed code. null for guests and unconfirmed accounts.
+  const [accountUser, setAccountUser] = useState(null);
+  const accountEmail = accountUser?.email?.toLowerCase() || null;
 
   const advanceTimer = useRef(null);
   const profileRequested = useRef(false);
@@ -183,7 +196,12 @@ const ManasiRoadmap = () => {
 
   // The plan screen needs the current email to be the verified one;
   // otherwise the code is asked for again
-  const currentPhase = savedPhase === "plan" && !isVerified ? "otp" : savedPhase;
+  const codePhase = savedPhase === "plan" && !isVerified ? "otp" : savedPhase;
+  // Signed-in users never need the code (e.g. they signed in after it was
+  // sent): they get the last details screen instead, whose Next saves
+  const skipsCode = !!accountUser && codePhase === "otp";
+  const currentPhase = skipsCode ? "details" : codePhase;
+  const detailsStep = skipsCode ? CONTACT_STEP : session.detailsStep;
   const phase = isFinished ? "subscribe" : currentPhase;
 
   const updateSession = (patch) =>
@@ -200,12 +218,25 @@ const ManasiRoadmap = () => {
   }, [session]);
 
   // Not required to start: just tells us who is signed in, if anyone, so
-  // signed-in users get their saved details prefilled
+  // signed-in users get their saved details prefilled and skip the code
   useEffect(() => {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, authSession) => {
       const user = authSession?.user ?? null;
+      const confirmed = user?.email && user.email_confirmed_at ? user : null;
+      setAccountUser(confirmed);
+
+      // The email is the account's. Not once the roadmap is saved (its
+      // email was verified with a code before signing in): it can't change.
+      if (confirmed) {
+        const email = confirmed.email.toLowerCase();
+        setSession((prev) =>
+          prev.verifiedEmail || prev.details.email === email
+            ? prev
+            : { ...prev, details: { ...prev.details, email } },
+        );
+      }
 
       // Not awaited: awaiting Supabase calls inside this callback can deadlock
       if (user && !profileRequested.current) {
@@ -262,8 +293,12 @@ const ManasiRoadmap = () => {
 
   // Wake the email-code functions while the user types their email, so
   // sending and checking the code don't wait for a cold start
+  // (signed-in users don't use them)
   const onEmailStep =
-    savedPhase === "details" && session.detailsStep === CONTACT_STEP && !isVerified;
+    savedPhase === "details" &&
+    session.detailsStep === CONTACT_STEP &&
+    !isVerified &&
+    !accountUser;
   useEffect(() => {
     if (!onEmailStep) return;
     warmOtpFunction("send-email-otp");
@@ -393,6 +428,41 @@ const ManasiRoadmap = () => {
 
   // ---------- Demographics & email verification ----------
 
+  // Signed in: saves the finished roadmap straight to the account under the
+  // account email (no code), then shows the plan. Copying it into the
+  // account (roadmap backend, profile, chat history) starts in the background.
+  const saveToAccount = async (finalDetails) => {
+    if (isSaving) return;
+    const user = accountUser;
+    const s = sessionRef.current;
+    const nextDetails = { ...finalDetails, email: accountEmail };
+    setDetailsError("");
+    setIsSaving(true);
+    updateSession({ details: nextDetails });
+
+    try {
+      await completeMyRoadmapSession(
+        s.sessionId,
+        finishedRoadmap({ ...s, details: nextDetails }),
+      );
+    } catch (err) {
+      console.error("Roadmap save failed:", err);
+      setDetailsError(
+        err?.code === "42501"
+          ? "This roadmap was saved by someone else on this device. Please sign in with that account or start a new roadmap."
+          : "We couldn't save your roadmap. Please try again.",
+      );
+      setIsSaving(false);
+      return;
+    }
+
+    setIsSaving(false);
+    updateSession({ phase: "plan", verifiedEmail: nextDetails.email });
+    linkGuestRoadmaps(user).catch((err) =>
+      console.error("Failed to add roadmaps to account:", err),
+    );
+  };
+
   // Last demographic screen submitted: shows the code screen straight away
   // and emails the code in the background, so the user never waits on the
   // email service. A failed send shows up on the code screen.
@@ -400,6 +470,11 @@ const ManasiRoadmap = () => {
     // Already verified and saved (the user came back from the plan screen)
     if (isVerified) {
       updateSession({ phase: "plan" });
+      return;
+    }
+
+    if (accountUser) {
+      saveToAccount(finalDetails);
       return;
     }
 
@@ -546,15 +621,17 @@ const ManasiRoadmap = () => {
       return (
         <DemographicsQuestionnaire
           details={details}
-          step={session.detailsStep}
+          step={detailsStep}
           onDetailsChange={(next) => {
             if (detailsError) setDetailsError("");
             updateSession({ details: next });
           }}
-          onStepChange={(step) => updateSession({ detailsStep: step })}
+          onStepChange={(step) => updateSession({ phase: "details", detailsStep: step })}
           onExit={() => updateSession({ phase: "thankyou" })}
           onComplete={handleDetailsComplete}
           readOnly={isVerified}
+          emailLocked={!!accountUser}
+          busy={isSaving}
           error={detailsError}
         />
       );

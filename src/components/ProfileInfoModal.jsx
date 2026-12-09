@@ -7,11 +7,14 @@ import {
   LuLock,
   LuLogOut,
   LuPencil,
+  LuRoute,
+  LuUsers,
   LuX,
 } from "react-icons/lu";
 import { supabase } from "../supabase";
 import banner from "../assets/profile/banner.svg";
 import UserImg from "../assets/profile/user.svg";
+import loaderGif from "../assets/profile/loader.gif";
 import {
   ROADMAP_RESULTS_TABLE,
   normalizeRoadmapResult,
@@ -29,6 +32,8 @@ import {
   isValidPhone,
 } from "./ManasiAi/demographics";
 import SelectDropdown from "./ManasiAi/SelectDropdown";
+import { JourneyContent } from "./ProfileHistoryModal";
+import { ShareChoice, ShareReview, ShareVideo } from "./ProfileShareStory";
 
 // Sizes are px, not Tailwind's rem scale, so Webflow's 14px/16px <html>
 // font-size doesn't rescale the pop-up (same rule as the Manasi AI panel).
@@ -59,6 +64,14 @@ const getDisplayName = (user, dbUser) =>
   user?.user_metadata?.full_name ||
   user?.email?.split("@")[0] ||
   "New Member";
+
+// Last loaded profile data, kept for the page's lifetime so reopening the
+// pop-up shows it straight away (and refreshes quietly) instead of loading
+// again. Dropped when the user signs out or a different user signs in.
+let cachedProfile = null;
+supabase.auth.onAuthStateChange((_event, session) => {
+  if (cachedProfile?.user?.id !== session?.user?.id) cachedProfile = null;
+});
 
 // Everything the pop-up shows: auth user, users row, subscription, roadmap
 async function loadProfileData() {
@@ -171,6 +184,8 @@ const DetailsView = ({
   avatar,
   onEdit,
   onChangePassword,
+  onOpenJourney,
+  onShareStory,
   onCancelSubscription,
   cancellingSubscription,
   onLogout,
@@ -305,6 +320,18 @@ const DetailsView = ({
             </p>
           </div>
         )}
+      </section>
+
+      <section>
+        <SectionTitle>Journey &amp; community</SectionTitle>
+        <ul className="bg-white rounded-[24px] md:rounded-[30px] divide-y divide-[#B77145]/15 overflow-hidden">
+          <ActionRow icon={LuRoute} label="My Journey" onClick={onOpenJourney} />
+          <ActionRow
+            icon={LuUsers}
+            label="Share your story"
+            onClick={onShareStory}
+          />
+        </ul>
       </section>
 
       <section>
@@ -668,12 +695,20 @@ const VIEW_TITLES = {
   details: "My Profile",
   edit: "Edit Profile",
   password: "Change Password",
+  journey: "My Journey",
+  share: "Share Your Story",
+  review: "Write a Review",
+  video: "Upload a Video",
 };
 
-// Profile pop-up: details plus edit profile, subscription, password and
-// log out. Loads its own data so it can open from anywhere.
+// Where the back arrow / Escape goes from each sub-view
+const PARENT_VIEW = { review: "share", video: "share" };
+
+// Profile pop-up: details plus edit profile, subscription, journey, share
+// your story, password and log out. Loads its own data so it can open from anywhere.
 const ProfileInfoModal = ({ onClose, onLogout, onProfileUpdated }) => {
-  const [data, setData] = useState(null);
+  // Starts from the cached data so the loader only shows on the first load
+  const [data, setData] = useState(cachedProfile);
   const [loadError, setLoadError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [view, setView] = useState("details");
@@ -697,29 +732,43 @@ const ProfileInfoModal = ({ onClose, onLogout, onProfileUpdated }) => {
     let cancelled = false;
     loadProfileData()
       .then((result) => {
+        cachedProfile = result;
         if (!cancelled) setData(result);
       })
       .catch((err) => {
         console.error("Error loading profile:", err.message);
-        if (!cancelled) setLoadError(true);
+        // A failed background refresh keeps showing the cached data
+        if (!cancelled && !cachedProfile) setLoadError(true);
       });
     return () => {
       cancelled = true;
     };
   }, [reloadKey]);
 
+  // Lock the page behind while open (html too: Webflow pages can scroll on it)
+  useEffect(() => {
+    const { documentElement: html, body } = document;
+    const prev = [html.style.overflow, body.style.overflow];
+    html.style.overflow = "hidden";
+    body.style.overflow = "hidden";
+    return () => {
+      [html.style.overflow, body.style.overflow] = prev;
+    };
+  }, []);
+
   // Escape steps back from a sub-view, or closes from the details
   useEffect(() => {
     const onKeyDown = (e) => {
       if (e.key !== "Escape") return;
       if (view === "details") onClose();
-      else setView("details");
+      else setView(PARENT_VIEW[view] || "details");
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [view, onClose]);
 
   const backToDetails = useCallback(() => setView("details"), []);
+  const goBack = () => setView(PARENT_VIEW[view] || "details");
 
   async function logout() {
     if (onLogout) {
@@ -777,9 +826,13 @@ const ProfileInfoModal = ({ onClose, onLogout, onProfileUpdated }) => {
     }
     if (!data) {
       return (
-        <p className="py-[24px] text-center text-[14px] text-[#B77145]">
-          Loading…
-        </p>
+        <div className="flex items-center justify-center py-[24px]">
+          <img
+            src={loaderGif}
+            alt="Loading…"
+            className="w-[56px] h-[56px] object-contain"
+          />
+        </div>
       );
     }
     if (view === "edit") {
@@ -797,6 +850,35 @@ const ProfileInfoModal = ({ onClose, onLogout, onProfileUpdated }) => {
     if (view === "password") {
       return <PasswordView onDone={backToDetails} />;
     }
+    if (view === "journey") {
+      return <JourneyContent timeline={data.timeline} />;
+    }
+    if (view === "share") {
+      return (
+        <ShareChoice
+          onReview={() => setView("review")}
+          onVideo={() => setView("video")}
+        />
+      );
+    }
+    if (view === "review") {
+      return (
+        <ShareReview
+          user={data.user}
+          displayName={displayName}
+          onDone={backToDetails}
+        />
+      );
+    }
+    if (view === "video") {
+      return (
+        <ShareVideo
+          user={data.user}
+          displayName={displayName}
+          onDone={backToDetails}
+        />
+      );
+    }
     return (
       <DetailsView
         data={data}
@@ -804,6 +886,8 @@ const ProfileInfoModal = ({ onClose, onLogout, onProfileUpdated }) => {
         avatar={avatar}
         onEdit={() => setView("edit")}
         onChangePassword={() => setView("password")}
+        onOpenJourney={() => setView("journey")}
+        onShareStory={() => setView("share")}
         onCancelSubscription={cancelSubscription}
         cancellingSubscription={cancellingSubscription}
         onLogout={logout}
@@ -827,14 +911,14 @@ const ProfileInfoModal = ({ onClose, onLogout, onProfileUpdated }) => {
         role="dialog"
         aria-modal="true"
         aria-label={VIEW_TITLES[view]}
-        className="bg-[#FAF4EB] w-full max-w-[600px] max-h-[90vh] rounded-[32px] md:rounded-[40px] overflow-y-auto scrollbar-none shadow-xl manrope text-[#5F2305] select-text"
+        className="bg-[#FAF4EB] w-full max-w-[600px] max-h-[90vh] rounded-[32px] md:rounded-[40px] overflow-y-auto overscroll-contain scrollbar-none shadow-xl manrope text-[#5F2305] select-text"
       >
         <div className="sticky top-0 z-10 bg-[#FAF4EB] flex items-center justify-between gap-[16px] px-[20px] md:px-[32px] pt-[24px] md:pt-[32px] pb-[20px]">
           <div className="flex items-center gap-[8px] min-w-0">
             {view !== "details" && (
               <button
                 type="button"
-                onClick={backToDetails}
+                onClick={goBack}
                 aria-label="Back"
                 className="w-[40px] h-[40px] -ml-[8px] shrink-0 flex items-center justify-center rounded-full text-[#68270B] hover:bg-[#68270B]/8 transition cursor-pointer"
               >

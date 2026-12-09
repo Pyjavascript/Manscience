@@ -23,6 +23,7 @@ import ResetPassword from "./pages/ResetPassword";
 import CircleTimeline from "./components/CircleTimeline";
 import ContactUs from "./pages/ContactUs";
 import Profile from "./pages/Profile";
+import ProfilePopup from "./components/ProfilePopup";
 
 export default function App() {
   // Whenever someone is signed in, attach any roadmaps they saved as a guest
@@ -69,6 +70,22 @@ export default function App() {
         <Route path="/timeline" element={<CircleTimeline />} />
         <Route path="/contact-us" element={<ContactUs />} />
         <Route path="/profile" element={<Profile />} />
+        {/* Test page for the Webflow profile pop-up: the button mimics the navbar icon */}
+        <Route
+          path="/profile-popup"
+          element={
+            <div className="min-h-[200vh] p-[40px] bg-[#FAF4EB]">
+              <button
+                type="button"
+                data-open-profile
+                className="h-[44px] px-[20px] rounded-full bg-[#B77145] text-white font-semibold cursor-pointer"
+              >
+                Open profile/ai
+              </button>
+              <ProfilePopup />
+            </div>
+          }
+        />
 
       </Routes>
     </BrowserRouter>

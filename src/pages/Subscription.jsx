@@ -20,7 +20,6 @@ export default function Subscription() {
   const [roadmapSession, setRoadmapSession] = useState(null);
   // Not signed in, just finished a roadmap: the email it was saved to
   const [guestRoadmapEmail, setGuestRoadmapEmail] = useState(null);
-  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     async function loadSubscription() {
@@ -30,7 +29,6 @@ export default function Subscription() {
 
       if (!user) {
         setGuestRoadmapEmail(getRoadmapSessionId() ? getCompletedRoadmapEmail() : null);
-        setLoading(false);
         return;
       }
 
@@ -59,19 +57,10 @@ export default function Subscription() {
 
       setSubscription(data);
       setRoadmapSession(roadmap?.status === "completed" ? roadmap : null);
-      setLoading(false);
     }
 
     loadSubscription();
   }, []);
-
-  if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center font-mono bg-[#FAF4E8] text-[#B77145]">
-        Loading options...
-      </div>
-    );
-  }
 
   return (
     <main className="min-h-screen py-10 px-4 flex flex-col items-center justify-start text-[#B77145] font-sans selection:bg-[#B77145]/20 manrope">
