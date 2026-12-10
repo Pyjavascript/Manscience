@@ -691,6 +691,27 @@ const PasswordView = ({ onDone }) => {
 
 // ---------- Pop-up shell ----------
 
+// The loader animation, or plain "Loading…" text if it fails to load (as
+// happens in Webflow, where the bundled gif isn't always served)
+const ProfileLoader = () => {
+  const [gifFailed, setGifFailed] = useState(!loaderGif);
+
+  return (
+    <div className="flex items-center justify-center py-[24px]">
+      {gifFailed ? (
+        <p className="text-[14px] font-medium text-[#B77145]">Loading…</p>
+      ) : (
+        <img
+          src={loaderGif}
+          alt="Loading…"
+          onError={() => setGifFailed(true)}
+          className="w-[56px] h-[56px] object-contain"
+        />
+      )}
+    </div>
+  );
+};
+
 const VIEW_TITLES = {
   details: "My Profile",
   edit: "Edit Profile",
@@ -824,17 +845,7 @@ const ProfileInfoModal = ({ onClose, onLogout, onProfileUpdated }) => {
         </p>
       );
     }
-    if (!data) {
-      return (
-        <div className="flex items-center justify-center py-[24px]">
-          <img
-            src={loaderGif}
-            alt="Loading…"
-            className="w-[56px] h-[56px] object-contain"
-          />
-        </div>
-      );
-    }
+    if (!data) return <ProfileLoader />;
     if (view === "edit") {
       return (
         <EditProfileView

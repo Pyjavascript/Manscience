@@ -456,8 +456,8 @@ const DemographicsQuestionnaire = ({
         {/* Every step starts at the same height, a little above centre, and
             taller ones only grow downwards. The top gap depends on the
             screen height alone (never the question) and shrinks on short
-            screens so the tallest step still fits. EmailOtpVerification and
-            PlanPreview use the same gaps */}
+            screens so the tallest step still fits. EmailOtpVerification uses
+            the same gaps */}
         <div className="flex-1 min-h-0 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden flex flex-col w-full px-[16px]">
           <AnimatePresence mode="wait" initial={false} custom={direction}>
             <motion.div

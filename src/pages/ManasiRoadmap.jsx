@@ -44,7 +44,6 @@ import DomainScoring from "../components/ManasiAi/DomainScoring";
 import DemographicsQuestionnaire from "../components/ManasiAi/DemographicsQuestionnaire";
 import EmailOtpVerification from "../components/ManasiAi/EmailOtpVerification";
 import ThankYouCard from "../components/ManasiAi/ThankYouCard";
-import PlanPreview from "../components/ManasiAi/PlanPreview";
 import RoadmapPlans from "../components/ManasiAi/RoadmapPlans";
 import { PLANS_IMAGE_URL, PLANS_LOGO_URL } from "../components/ManasiAi/plans";
 import PageBackground from "../components/ManasiAi/PageBackground";
@@ -143,13 +142,12 @@ const finishedRoadmap = (s) => {
 // The roadmap, taken without signing in first:
 // screening -> intro -> scoring -> thankyou -> details (name, gender, age and
 // location, then phone and email) -> otp (verify the emailed code) -> plan
-// (the chart) -> subscribe (the subscription cards).
+// (no screen: moves straight on) -> subscribe (the subscription cards).
 // Progress is kept under one guest session id in the browser (survives a
 // refresh) and saved to Supabase as the user goes. Verifying the code
 // proves the email (no sign-in) and saves the finished roadmap in the same
-// request, so the plan screen has nothing left to do and Continue just
-// moves on to the subscription cards. A saved roadmap can't be changed, so
-// going back from the plan screen shows the details read-only.
+// request, so the roadmap is finished and the subscription cards show
+// straight away. A saved roadmap can't be changed.
 // It is added to an account later, when someone signs in with a confirmed
 // account on that email (see linkGuestRoadmaps).
 //
@@ -320,7 +318,7 @@ const ManasiRoadmap = () => {
   }, [pastScreening]);
 
   // Same for the subscription card picture, once it's the next screen.
-  const nearPlans = phase === "plan" || phase === "subscribe";
+  const nearPlans = ["otp", "plan", "subscribe"].includes(phase);
   useEffect(() => {
     if (!nearPlans) return;
     for (const url of [PLANS_IMAGE_URL, PLANS_LOGO_URL]) new Image().src = url;
@@ -576,6 +574,14 @@ const ManasiRoadmap = () => {
     );
   };
 
+  // There is no plan screen any more: once the roadmap is verified and
+  // saved (or a restored session lands here), go straight to the
+  // subscription cards. "plan" only appears with a verified email.
+  useEffect(() => {
+    if (phase === "plan") finishAndContinue();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase]);
+
   // ---------- Render ----------
 
   const renderPhase = () => {
@@ -652,12 +658,8 @@ const ManasiRoadmap = () => {
 
     if (phase === "subscribe") return <RoadmapPlans />;
 
-    return (
-      <PlanPreview
-        onBack={() => updateSession({ phase: "details", detailsStep: CONTACT_STEP })}
-        onContinue={finishAndContinue}
-      />
-    );
+    // "plan": moving straight on to the subscription cards (see the effect above)
+    return null;
   };
 
   return (
@@ -683,7 +685,8 @@ const ManasiRoadmap = () => {
 
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
-            key={phase}
+            // "plan" turns into "subscribe" at once: one fade, not two
+            key={phase === "plan" ? "subscribe" : phase}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
